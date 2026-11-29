@@ -33,6 +33,10 @@ jobs:
           java-version: '21'
           cache: maven
 
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: '0.17.1'
+
       # scripts/build.ps1 resolves ASM and SnakeYAML from the local Maven cache.
       # The runners start with an empty cache, so prime the exact versions first.
       - name: Prime the offline dependency cache
@@ -88,6 +92,10 @@ jobs:
           distribution: ${{ matrix.distribution }}
           java-version: ${{ matrix.java }}
           cache: maven
+
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: '0.17.1'
 
       - name: Prime the offline dependency cache
         shell: pwsh

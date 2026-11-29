@@ -624,11 +624,17 @@ public final class JarWriter {
 
                 @Override
                 public String mapMethodName(String owner, String name, String descriptor) {
+                    if (owner != null && owner.startsWith(OLD_RT)) {
+                        return mapRuntimeMember("m", owner, name, descriptor);
+                    }
                     return mapIdentifier(name);
                 }
 
                 @Override
                 public String mapFieldName(String owner, String name, String descriptor) {
+                    if (owner != null && owner.startsWith(OLD_RT)) {
+                        return mapRuntimeMember("f", owner, name, descriptor);
+                    }
                     return mapIdentifier(name);
                 }
 
@@ -727,9 +733,37 @@ public final class JarWriter {
             return "x" + Long.toUnsignedString(h, 36);
         }
 
+        /** Methods the JVM, a JDK override or a reflective lookup resolves by name. */
+        private static final Set<String> PRESERVED_RUNTIME_MEMBERS = Set.of(
+                "main", "findClass", "loadClass", "findResource", "findResources",
+                "getResource", "getResources", "getResourceAsStream", "defineClass",
+                "invokeHiddenMain", "decodeSite", "indyTarget",
+                "siteBootstrap", "indyBootstrap", "decryptToken", "payloadResourceName",
+                "internalCaller", "requireInternalCaller", "realJvm", "verifyRawBytes",
+                "lastRawByteStatus", "toString", "equals", "hashCode");
+
+        /**
+         * Rename every non-preserved method and field of the injected runtime. Class and
+         * package names were already neutralised; leaving {@code decryptString},
+         * {@code payloadSecret}, {@code verifyAll} or {@code BUILD_SEED} in place still hands
+         * an analyst the loader's whole vocabulary. The mapping is seed-derived and shared
+         * with every call site by the same ASM remapper.
+         */
+        private String mapRuntimeMember(String kind, String owner, String name, String desc) {
+            if (name == null || name.startsWith("<") || PRESERVED_RUNTIME_MEMBERS.contains(name)) {
+                return name;
+            }
+            // A '$' in a member name means a generated/planted identifier: inner-class
+            // accessors, lambda bodies and the per-build marker. Those are targets of
+            // MethodHandle/indy constants whose names are not all reachable through the
+            // remapper, so keep their existing mapping rather than inventing a new one.
+            if (name.indexOf('$') >= 0) return mapIdentifier(name);
+            String key = "rt:" + kind + ":" + owner + "#" + name + desc;
+            return identifiers.computeIfAbsent(key, n -> word(seed, n));
+        }
+
         /** Rename any legacy aegisj-prefixed identifier (methods, fields, planted helpers). */
-        String mapIdentifier(String name) {
-            if (name == null) return null;
+        String mapIdentifier(String name) {            if (name == null) return null;
             // A synthetic lambda method embeds the name of the method that declares it:
             // "lambda$aegisj$noteSite$3". The embedded identifier is renamed as well,
             // otherwise the protector's own vocabulary leaks through the lambda name -
@@ -815,6 +849,9 @@ public final class JarWriter {
          */
         String mapClass(String internalName) {
             if (internalName == null) return null;
+            // The J2C loader's JNI symbol and its embedded-resource path are a native
+            // contract; keep its name stable in J2C opt-in builds.
+            if (internalName.startsWith("com/aegisj/j2c/")) return internalName;
             if (OLD_BOOTSTRAP.equals(internalName)) return bootstrapInternal;
             String suffix = "";
             String body = internalName;
@@ -885,6 +922,8 @@ public final class JarWriter {
         /** Map a JAR entry / resource name to its neutral per-build equivalent. */
         String mapResource(String name) {
             if (name == null) return null;
+            // The J2C loader and its native library are a fixed native contract.
+            if (name.startsWith("j2c/")) return name;
             String exact = resourceNames.get(name);
             if (exact != null) return exact;
             if (name.startsWith(SERVICES)) {

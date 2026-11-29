@@ -330,6 +330,16 @@ procedure in `README.md`; the bundled self-test deliberately stays offline.
 | `src/test/java/com/aegisj/MetadataScrubTest.java` | signature/Kotlin-metadata removal with a scrub-off control |
 | `src/test/java/com/aegisj/TimeWasterHotLoopTest.java` | hot-loop back-edge guard and the opt-in differential |
 | `src/test/java/com/aegisj/KeyedIndexTest.java` | keyed `.i4` HMAC, secret-dependent MAC, real run |
+| `src/test/java/com/aegisj/RuntimeMemberScrubTest.java` | runtime member renaming, preserved entry points, seed-dependent names |
+| `src/main/java/com/aegisj/module/ParameterPackingPass.java` | opt-in `Object[]` parameter packing for private static methods |
+| `src/test/java/com/aegisj/ParameterPackingTest.java` | descriptor change, entry-point preservation, exact output |
+| `src/main/java/com/aegisj/module/LocalSlotSplittingPass.java` | opt-in SSA slot splitter for multi-type locals |
+| `src/test/java/com/aegisj/SsaSlotSplittingTest.java` | frame-based split plus a CFF acceptance check |
+| `src/main/java/com/aegisj/module/J2cPass.java` | first-slice static-int J2C translator and Zig build |
+| `src/main/java/com/aegisj/j2c/J2cLoader.java` | embedded native library loader and `RegisterNatives` bridge |
+| `src/test/java/com/aegisj/J2cNativeTest.java` | native flag, loader, embedded library, exact result |
+| `docs/J2C.md` | clean-room J2C design informed by JNIC; not implemented |
+| `THIRD_PARTY_NOTICES.md` | JNIC-Rebuild MIT notice and the no-copy position |
 | `.github/workflows/ci.yml` | Windows full verification plus the dispatch/schedule JVM matrix |
 | `.github/workflows/release.yml` | tag-driven CLI + Studio release with SHA-256 |
 | `scripts/build-native-zig.ps1` | Zig-only Windows DLL + Linux `.so` build for the native root |

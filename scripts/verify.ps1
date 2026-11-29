@@ -105,6 +105,8 @@ try {
         'com.aegisj.DecompilerTrapPassTest',
         'com.aegisj.JnicInspiredHardeningTest',
         'com.aegisj.RuntimeNameNeutralizationTest',
+        'com.aegisj.RuntimeMemberScrubTest',
+        'com.aegisj.ParameterPackingTest',
         'com.aegisj.PayloadSecretBindingTest',
         'com.aegisj.SiteRegistrationDefenseTest',
         'com.aegisj.ProfileYamlParityTest',
@@ -133,6 +135,8 @@ try {
         'com.aegisj.ProtectionProfileTest',
         'com.aegisj.ConcatRecipeTest',
         'com.aegisj.ConstantCoverageTest',
+        'com.aegisj.SsaSlotSplittingTest',
+        'com.aegisj.J2cNativeTest',
         'com.aegisj.MetadataScrubTest',
         'com.aegisj.LoaderApiGateTest',
         # --- round 5: decoy call graph, time-wasters, tamper layers ---

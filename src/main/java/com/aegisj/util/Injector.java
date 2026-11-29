@@ -77,7 +77,8 @@ public final class Injector {
 
     /** True for any class living in the injected runtime package. */
     public static boolean isRuntimeClass(String internalName) {
-        return internalName != null && internalName.startsWith(RT_PACKAGE + "/");
+        return internalName != null && (internalName.startsWith(RT_PACKAGE + "/")
+                || internalName.startsWith("com/aegisj/j2c/"));
     }
 
     /** Default seed overload retained for legacy direct-pass callers. */

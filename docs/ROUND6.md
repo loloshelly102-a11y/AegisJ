@@ -19,18 +19,31 @@ suite before it is called done.
 | Item | Status | Notes |
 | --- | --- | --- |
 | Keyed archive integrity | **Implemented** | `integrity.keyedIndex` writes `.i4`: HMAC-SHA256 over canonicalised `.i1/.i2/.i3`, keyed from the deployment secret (`FORTRESS`) or the protection seed. `AegisIntegrity` recomputes it before the plain layers are trusted. FORTRESS pins it on. `KeyedIndexTest` (9 checks) proves the MAC is not the plain SHA-256 and changes with the secret. |
-| Runtime self-obfuscation | **Queued** | The injected runtime is still added after the renamer and only debug-stripped (`Injector.ensureRuntime`). The next slice is a seed-derived runtime package plus internal renaming, with a two-stage bootstrap for the loader itself. This is the largest remaining jump against the round-3 T3/T5/T6 path. |
+| Runtime self-obfuscation | **First slice implemented** | `StructurePlan` already randomised runtime class and package names. It now also renames every non-preserved runtime **member** with the same per-build seed, while keeping `main`, `findClass`, the loader overrides, the caller gate, and the reflectively-invoked `invokeHiddenMain` / `decodeSite` / `indyTarget` stable. `RuntimeMemberScrubTest` (8 checks) proves `decryptString`, `payloadSecret`, `verifyAll`, `BUILD_SEED` and friends are gone, the artifact runs, and two seeds produce different helper sets. Runtime **string** encryption and the two-stage loader remain the next slice. |
 | Native shipping | **Build path implemented; embedding queued** | Zig 0.17.1 cross-compiles the existing C root to `aegisj.dll` (Windows x64) and `libaegisj.so` (Linux x64) via `scripts/build-native-zig.ps1`; both were built and the DLL reports `NATIVE` / `NATIVE-WIN32` under `-Daegisj.native.path`. The next slice embeds the library as a resource, extracts it under a neutral name, and makes FORTRESS strict. |
 
 ## Tier 3 — research
 
-These remain large, separate projects. They are not claimed as implemented:
+First slices are now implemented; the full projects remain large and separate:
 
-- **SSA local spilling** before flattening, to cover methods whose local slots have more
-  than one verifier type (`docs/LIMITATIONS.md` §8.2).
-- **Parameter packing** as an opt-in ABI-breaking pass (P63), never on by default.
-- **J2C native translation** (P66–P69). Needs a bytecode-to-C emitter, a toolchain matrix and
-  a differential parity harness; the licence position forbids copying `OpenMyJ2C`.
+- **SSA local spilling** — opt-in slot splitter (`ssa.enabled`): ASM frames split multi-type
+  slots, aborting and leaving the method untouched when a type cannot be mapped.
+  `SsaSlotSplittingTest` (9 checks) proves the split and that `KeyedCffPass` then accepts the
+  method.
+- **Parameter packing** — opt-in first slice implemented (`packing.enabled`): private static
+  methods take one `Object[]`, call sites box/unbox, and entry points/handle targets are
+  excluded. Whole-archive packing remains ABI-breaking and is never a profile default.
+- **J2C native translation** — first slice implemented (`j2c.enabled`): static int methods,
+  emitted to C, compiled with Zig, embedded and bound with `RegisterNatives`. The full
+  bytecode-to-C project remains out of scope; unsupported opcodes are rejected at selection.
+  See `docs/J2C.md`; no JNIC code has been copied.
+
+## Profile pins
+
+FORTRESS now pins `ssa.enabled=true` and `packing.enabled=true`; both are still opt-outable
+programmatically for diagnostics. `j2c.enabled` is set only when `j2c.methods` is non-empty:
+a FORTRESS build that does not name a method stays a portable JAR, and a build that does
+name one becomes the explicit non-portable JAR + native-library deliverable.
 
 ## Validation gates
 

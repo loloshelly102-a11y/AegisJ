@@ -147,14 +147,14 @@ in a class file at all. A JAR-only protector cannot use it.
 
 ### 7.5 Portable native translation (J2C) needs a toolchain per platform
 
-**Not implemented.** The `OpenMyJ2C` approach compiles each method to C and ships a native
-library inside the JAR. That is a lawful and effective design, but it is a project of its
-own: a complete bytecode-to-C emitter (including exceptions, monitors, `invokedynamic`
-and the verifier's type discipline), a toolchain per platform, a parity harness that
-proves the translated and interpreted builds agree, and a fail-closed loader. It also
-changes the artifact from "a portable JAR" to "a JAR plus a per-platform binary", which
-is the same product decision as §7.3. The decision recorded here is to keep the artifact
-portable and to invest in the static and runtime defences instead.
+**First slice only.** The `OpenMyJ2C` approach compiles each method to C and ships a native
+library inside the JAR. AegisJ now has an opt-in first slice (`j2c.enabled`) for static int
+methods: constants, locals, int arithmetic, comparisons and branches are emitted to C,
+compiled with Zig, embedded and bound with `RegisterNatives`. Unsupported instructions are
+rejected at selection. The complete emitter (exceptions, monitors, `invokedynamic`, the
+verifier's type discipline), the cross-platform build matrix and the parity harness remain a
+project of their own, and the artifact is a JAR plus one native library for the build
+platform. The ordinary pipeline therefore stays portable; J2C is never a profile default.
 
 ## 8. Residual weaknesses of the implemented defences
 
@@ -178,9 +178,12 @@ are remapped with the code), so a method with a `try`/`catch` is flattened like 
 What it still declines is a method whose **local slots have more than one verifier type**:
 the merge point of the loop unifies the local types of every predecessor, so a slot reused
 as an `int` in one block and a reference in another becomes `TOP` and the read is rejected.
-Handling that case correctly requires spilling every local into a synthetic array (a full
-SSA-style rewrite), which was not implemented. Methods that fail the guard are left
-byte-for-byte intact, so the limit costs coverage, never correctness.
+Handling that case correctly requires splitting the slot by verifier type (a local form of
+SSA). The opt-in `ssa.enabled` pass now does exactly that from ASM frames and leaves the
+method untouched when a type cannot be mapped; `SsaSlotSplittingTest` proves that
+`KeyedCffPass` then accepts the method. It is conservative and off by default, so a build
+that does not enable it keeps the old coverage limit. Methods the splitter cannot map are
+still left byte-for-byte intact, so the limit costs coverage, never correctness.
 
 ### 8.3 The payload API gate is spoofable
 

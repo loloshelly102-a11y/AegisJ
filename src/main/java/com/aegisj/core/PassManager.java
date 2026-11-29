@@ -40,6 +40,8 @@ public final class PassManager {
                 new AnnotationPass(),
                 new BTrimmer(),
                 new ARenamer(),
+                new J2cPass(),
+                new LocalSlotSplittingPass(),
                 // P60 runs directly behind the renamer: the flattening guard requires an
                 // empty operand stack at every block boundary and no exception handler, and
                 // the exception-region emitters of module E add handlers to every method.
@@ -67,6 +69,7 @@ public final class PassManager {
                 // P57 has to run before the integrity injector: it mutates the application
                 // classes, and the seal is computed over their final bytes.
                 ReflectionMemberFilter.create(),
+                new ParameterPackingPass(),
                 new GIntegrityInjector(),
                 new HBaitDecoyGenerator(),
                 // H2: the decoy call graph runs behind H so the bait it references exists,

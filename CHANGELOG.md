@@ -29,6 +29,29 @@ research items are tracked in `docs/ROUND6.md`.
   JVM matrix (Temurin 25, Semeru 21, Liberica 23) and a tag-driven release with SHA-256.
 - Suites `ConstantCoverageTest` (10), `MetadataScrubTest` (9), `TimeWasterHotLoopTest` (9)
   and `KeyedIndexTest` (9), registered in both verification scripts.
+- Runtime member scrubbing: `StructurePlan` now assigns a seed-derived name to every
+  non-preserved method and field of the injected runtime in the final archive, not just the
+  planted `aegisj$`/`aj$` members. JVM entry points, `SecureClassLoader` overrides, the
+  caller gate and the reflectively-invoked names are preserved. `RuntimeMemberScrubTest`
+  (8 checks) proves the loader vocabulary is gone and two seeds differ.
+- `module/ParameterPackingPass` (`P-pack-params`, opt-in `packing.enabled`): private static
+  methods take one `Object[]`; every call site boxes into a fresh array and the prologue
+  unboxes into the original slots. Constructors, overrides, natives, synthetic/bridge
+  methods, `MethodHandle`/indy targets and shape-sensitive classes are excluded.
+  `ParameterPackingTest` (11 checks) proves the descriptor change and identical output.
+- `docs/J2C.md` and `THIRD_PARTY_NOTICES.md` record the JNIC-informed clean-room J2C design;
+  no JNIC code is copied.
+- `module/LocalSlotSplittingPass` (`P-ssa-slots`, opt-in `ssa.enabled`): ASM frame analysis
+  splits a local slot that carries more than one verifier type into one slot per type and
+  leaves the method untouched if any access cannot be mapped. `SsaSlotSplittingTest`
+  (9 checks) proves the split and that `KeyedCffPass` then flattens the method.
+- `module/J2cPass` (`J2C-native`, opt-in `j2c.enabled`): first slice translates static int
+  methods to C, compiles with Zig, embeds the library and registers the methods with
+  `RegisterNatives`. Unsupported opcodes fail the build. `J2cNativeTest` (12 checks) proves
+  the native flag, loader initializer, embedded library and result. Non-portable by design;
+  no profile enables it automatically. FORTRESS turns it on only when `j2c.methods` names a
+  method.
+- FORTRESS pins `ssa.enabled` and `packing.enabled`; J2C remains method-list gated.
 
 ### Changed
 - `PayloadSecretBindingTest` now asserts that the missing/wrong-secret refusal is neutral

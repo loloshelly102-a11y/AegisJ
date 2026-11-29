@@ -248,8 +248,9 @@ public final class IPackager implements Pass {
         List<String> toRemove = new ArrayList<>();
         for (Map.Entry<String, ClassNode> entry : ws.classes.entrySet()) {
             String internalName = entry.getKey();
-            if (internalName.startsWith(RT)) {
-                continue; // bootstrap runtime stays cleartext
+            if (internalName.startsWith(RT)
+                    || internalName.startsWith("com/aegisj/j2c/")) {
+                continue; // bootstrap runtime and the J2C loader stay cleartext
             }
             byte[] plain = JarWriter.serialize(entry.getValue(), ws);
             if (internalName.equals(mainInternal)) mainPlain = plain;

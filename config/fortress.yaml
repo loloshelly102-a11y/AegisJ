@@ -32,7 +32,6 @@ renamer:
   scrubMetadata: true
   reorderMembers: true        # member declaration order is a source fingerprint
   junkAttributes: true        # unknown class-level attributes confuse the class model
-
 trimmer:
   enabled: true
   keepDecoys: true
@@ -92,6 +91,12 @@ controlFlow:
   emitZkmShapes: true         # ZKM-style opcode shapes
   timeWasters: true           # C2: decompiler time-wasting constructs
   maxSpeedOverheadPercent: 25 # fortress accepts large overhead
+
+ssa:
+  enabled: true
+
+packing:
+  enabled: true
 
 virtualizer:
   enabled: true             # VM virtualization on

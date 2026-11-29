@@ -40,6 +40,9 @@ public final class Config {
     public final Reflection reflection = new Reflection();
     public final ControlFlow controlFlow = new ControlFlow();
     public final Virtualizer virtualizer = new Virtualizer();
+    public final Packing packing = new Packing();
+    public final Ssa ssa = new Ssa();
+    public final J2c j2c = new J2c();
     public final Integrity integrity = new Integrity();
     public final Bait bait = new Bait();
     public final Packager packager = new Packager();
@@ -282,9 +285,35 @@ public final class Config {
         public int maxSpeedOverheadPercent = 10;
     }
 
-    public static final class Virtualizer {
+    public static final class J2c {
+        /**
+         * Opt-in native translation. Selected static int methods are replaced by JNI calls
+         * backed by a Zig-compiled library embedded in the JAR. Unsupported methods fail the
+         * build instead of being silently left behind.
+         */
         public boolean enabled = false;
-        public List<String> methods = new ArrayList<>();
+        /** Entries are {@code owner#method} or {@code owner.method}. */
+        public java.util.List<String> methods = new java.util.ArrayList<>();
+    }
+
+    public static final class Ssa {        /**
+         * Opt-in: split a local slot that carries more than one verifier type into one slot
+         * per type, so {@code KeyedCffPass} can flatten methods it otherwise declines.
+         */
+        public boolean enabled = false;
+    }
+
+    public static final class Packing {        /**
+         * Opt-in, ABI-breaking parameter packing: selected private static methods take one
+         * {@code Object[]} instead of their declared parameters. Never on by default.
+         */
+        public boolean enabled = false;
+        public int maxParameters = 16;
+        public boolean includePrivateInstance = false;
+    }
+
+    public static final class Virtualizer {
+        public boolean enabled = false;        public List<String> methods = new ArrayList<>();
         public boolean randomizedIsaPerBuild = true;
         /** true: VM operands are XOR-masked; false: plain literals in the emitted program. */
         public boolean encryptedOperands = true;
@@ -717,6 +746,11 @@ public final class Config {
                 renamer.junkAttributes = true;
                 renamer.scrubMetadata = true;
                 integrity.keyedIndex = true;
+                ssa.enabled = true;
+                packing.enabled = true;
+                // J2C is native and non-portable: FORTRESS uses it only when the operator
+                // selected at least one method. An empty list keeps the artifact portable.
+                j2c.enabled = !j2c.methods.isEmpty();
                 // P11: every application package moves to a seed-derived neutral package
                 // (x<base36>/), one to one with the original. Package flattening is the
                 // older, weaker mechanism: it collapses the whole program into the default
@@ -926,8 +960,19 @@ public final class Config {
             bool(m, "jsrRetDivergence").ifPresent(v -> controlFlow.jsrRetDivergence = v);
             num(m, "maxSpeedOverheadPercent").ifPresent(v -> controlFlow.maxSpeedOverheadPercent = v.intValue());
         });
-        section(root, "virtualizer", m -> {
-            bool(m, "enabled").ifPresent(v -> virtualizer.enabled = v);
+        section(root, "ssa", m -> {
+            bool(m, "enabled").ifPresent(v -> ssa.enabled = v);
+        });
+        section(root, "j2c", m -> {
+            bool(m, "enabled").ifPresent(v -> j2c.enabled = v);
+            list(m, "methods").ifPresent(v -> j2c.methods.addAll(v));
+        });
+        section(root, "packing", m -> {            bool(m, "enabled").ifPresent(v -> packing.enabled = v);
+            num(m, "maxParameters").ifPresent(v -> packing.maxParameters = v.intValue());
+            bool(m, "includePrivateInstance")
+                    .ifPresent(v -> packing.includePrivateInstance = v);
+        });
+        section(root, "virtualizer", m -> {            bool(m, "enabled").ifPresent(v -> virtualizer.enabled = v);
             list(m, "methods").ifPresent(v -> virtualizer.methods.addAll(v));
             bool(m, "randomizedIsaPerBuild").ifPresent(v -> virtualizer.randomizedIsaPerBuild = v);
             bool(m, "encryptedOperands").ifPresent(v -> virtualizer.encryptedOperands = v);
