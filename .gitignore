@@ -3,6 +3,7 @@ build/
 out/
 *.class
 *.jar
+!lib/*.jar
 !gradle/wrapper/gradle-wrapper.jar
 .idea/
 *.iml
@@ -11,6 +12,6 @@ out/
 *.log
 mapping.txt
 aegisj-canary.txt
-
-# Vendor the dependencies the offline build needs.
-!lib/*.jar
+native/build/
+native/aegisj.dll
+native/libaegisj.so

@@ -434,7 +434,9 @@ public final class AdversaryRunner {
         } catch (Exception ignored) {
         }
         if (tools.isBlocked("radon") || radonJar == null || !Files.isRegularFile(radonJar)) {
-            return blockedOrMissing(r, tools, "radon", radonJar == null ? tools.jar("radon-*.jar") : radonJar);
+            // A literal glob is not a valid Path on Windows; use a concrete missing name.
+            return blockedOrMissing(r, tools, "radon",
+                    radonJar == null ? tools.jar("radon-missing.jar") : radonJar);
         }
         List<String> cmd = List.of("java", "-cp", String.join(CP_SEP, cp),
                 "xyz.itzsomebody.radon.RadonMain", "--help");

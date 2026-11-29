@@ -332,6 +332,7 @@ procedure in `README.md`; the bundled self-test deliberately stays offline.
 | `src/test/java/com/aegisj/KeyedIndexTest.java` | keyed `.i4` HMAC, secret-dependent MAC, real run |
 | `.github/workflows/ci.yml` | Windows full verification plus the dispatch/schedule JVM matrix |
 | `.github/workflows/release.yml` | tag-driven CLI + Studio release with SHA-256 |
+| `scripts/build-native-zig.ps1` | Zig-only Windows DLL + Linux `.so` build for the native root |
 | `docs/ROUND6.md` | round-6 scope, status and acceptance gates |
 | `scripts/build-gui.ps1` / `scripts/run-gui.ps1` | Build and launch the desktop GUI |
 | `scripts/analyze-gui.ps1` | Pixel check for the GUI snapshot mode (`-Daegisj.gui.snapshot`) |

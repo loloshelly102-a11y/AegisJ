@@ -20,7 +20,7 @@ suite before it is called done.
 | --- | --- | --- |
 | Keyed archive integrity | **Implemented** | `integrity.keyedIndex` writes `.i4`: HMAC-SHA256 over canonicalised `.i1/.i2/.i3`, keyed from the deployment secret (`FORTRESS`) or the protection seed. `AegisIntegrity` recomputes it before the plain layers are trusted. FORTRESS pins it on. `KeyedIndexTest` (9 checks) proves the MAC is not the plain SHA-256 and changes with the secret. |
 | Runtime self-obfuscation | **Queued** | The injected runtime is still added after the renamer and only debug-stripped (`Injector.ensureRuntime`). The next slice is a seed-derived runtime package plus internal renaming, with a two-stage bootstrap for the loader itself. This is the largest remaining jump against the round-3 T3/T5/T6 path. |
-| Native shipping | **Queued** | Zig 0.17.1 is available; `build-native.ps1` still requires MSVC. The next slice cross-compiles the existing C root for Windows/Linux, embeds it as a resource, extracts it under a neutral name at startup, and makes FORTRESS strict. |
+| Native shipping | **Build path implemented; embedding queued** | Zig 0.17.1 cross-compiles the existing C root to `aegisj.dll` (Windows x64) and `libaegisj.so` (Linux x64) via `scripts/build-native-zig.ps1`; both were built and the DLL reports `NATIVE` / `NATIVE-WIN32` under `-Daegisj.native.path`. The next slice embeds the library as a resource, extracts it under a neutral name, and makes FORTRESS strict. |
 
 ## Tier 3 — research
 
