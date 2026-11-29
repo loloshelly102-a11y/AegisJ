@@ -232,6 +232,12 @@ lives in a different method from the canary body, and the archive byte/shape ind
 both. `TamperLayerTest` deliberately *repairs* those indices after deleting the canary to
 show that each layer stands on its own; in an unrepaired edit every layer fires.
 
+The keyed index (`integrity.keyedIndex`, FORTRESS on) changes the last sentence for a
+secret-bound build: the three plain indices are covered by an HMAC-SHA256 whose key is
+derived from the deployment secret, so repairing them without the secret still fails. HARD
+derives the key from the protection seed, which is a cost rather than a wall because the
+seed is in the artifact. The canary itself remains a consistency check, not a signature.
+
 ### 8.7 The time-wasters spend size and speed
 
 `TimeWasterPass` adds a two-iteration loop, a switch, several dead stores and a runtime
