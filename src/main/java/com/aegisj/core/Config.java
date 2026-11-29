@@ -27,6 +27,8 @@ public final class Config {
     public Path canaryFile = Path.of("aegisj-canary.txt");
     public boolean emitMapping = true;
     public boolean verbose = true;
+    /** Replace readable injected-runtime strings with seed-keyed tokens. */
+    public boolean runtimeStringScrub = true;
 
     /** Entries that must never be renamed (reflection, serialization, framework boundaries). */
     public List<String> excludedClasses = new ArrayList<>();
@@ -310,6 +312,12 @@ public final class Config {
         public boolean enabled = false;
         public int maxParameters = 16;
         public boolean includePrivateInstance = false;
+        /** Skip reflection-visible names, varargs and framework packages. */
+        public boolean safe = true;
+        public java.util.List<String> excludePackages = new java.util.ArrayList<>(
+                java.util.List.of("java", "javax", "jdk", "sun", "com/sun",
+                        "org/springframework", "kotlin", "scala", "groovy",
+                        "android", "androidx"));
     }
 
     public static final class Virtualizer {
@@ -851,6 +859,7 @@ public final class Config {
         str(root, "canaryFile").ifPresent(v -> canaryFile = Path.of(v));
         bool(root, "emitMapping").ifPresent(v -> emitMapping = v);
         bool(root, "verbose").ifPresent(v -> verbose = v);
+        bool(root, "runtimeStringScrub").ifPresent(v -> runtimeStringScrub = v);
         list(root, "excludedClasses").ifPresent(v -> excludedClasses.addAll(v));
         list(root, "excludedMembers").ifPresent(v -> excludedMembers.addAll(v));
         list(root, "entryPoints").ifPresent(v -> entryPoints.addAll(v));
@@ -971,6 +980,8 @@ public final class Config {
             num(m, "maxParameters").ifPresent(v -> packing.maxParameters = v.intValue());
             bool(m, "includePrivateInstance")
                     .ifPresent(v -> packing.includePrivateInstance = v);
+            bool(m, "safe").ifPresent(v -> packing.safe = v);
+            list(m, "excludePackages").ifPresent(v -> packing.excludePackages.addAll(v));
         });
         section(root, "virtualizer", m -> {            bool(m, "enabled").ifPresent(v -> virtualizer.enabled = v);
             list(m, "methods").ifPresent(v -> virtualizer.methods.addAll(v));

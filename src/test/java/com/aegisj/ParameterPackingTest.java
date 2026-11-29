@@ -46,10 +46,19 @@ public final class ParameterPackingTest {
                     return left * right;
                 }
 
+                private static int sum(int... values) {
+                    int total = 0;
+                    for (int value : values) {
+                        total += value;
+                    }
+                    return total;
+                }
+
                 public static void main(String[] args) {
                     System.out.println(add(2, 3));
                     System.out.println(join("n", 7L));
                     System.out.println(mix(1.5d, 2.0f));
+                    System.out.println(sum(1, 2, 3));
                 }
             }
             """;
@@ -108,6 +117,8 @@ public final class ParameterPackingTest {
                         && !has(onClass, "(Ljava/lang/String;J)Ljava/lang/String;")
                         && !has(onClass, "(DF)D"), "methods=" + methods(onClass));
         check("the public entry point is not packed", has(onClass, "([Ljava/lang/String;)V"),
+                "methods=" + methods(onClass));
+        check("a varargs method is left alone in safe mode", has(onClass, "([I)I"),
                 "methods=" + methods(onClass));
 
         String protectedOut = run(on, mappedClass(work.resolve("on-mapping.txt"),

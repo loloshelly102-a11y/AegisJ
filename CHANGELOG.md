@@ -34,6 +34,13 @@ research items are tracked in `docs/ROUND6.md`.
   planted `aegisj$`/`aj$` members. JVM entry points, `SecureClassLoader` overrides, the
   caller gate and the reflectively-invoked names are preserved. `RuntimeMemberScrubTest`
   (8 checks) proves the loader vocabulary is gone and two seeds differ.
+- Runtime string scrubbing (`runtimeStringScrub`, on by default): readable injected-runtime
+  literals are replaced with seed-keyed Base64 tokens decoded by `RuntimeStrings.d`.
+  Paths, class names, placeholders and token-shaped strings are skipped. `RuntimeStringScrubTest`
+  (8 checks) proves the raw message is gone and the artifact still runs.
+- J2C semantics: int arithmetic now uses `uint32_t` wrapping, shift counts are masked,
+  division by zero throws `ArithmeticException`, and `MIN_VALUE / -1` is handled. The suite
+  compares a loop of edge inputs against the JVM, including FORTRESS+hiding.
 - `module/ParameterPackingPass` (`P-pack-params`, opt-in `packing.enabled`): private static
   methods take one `Object[]`; every call site boxes into a fresh array and the prologue
   unboxes into the original slots. Constructors, overrides, natives, synthetic/bridge

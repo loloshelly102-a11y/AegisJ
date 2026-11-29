@@ -9,11 +9,14 @@ bytecode-to-C project described below remains out of scope.
 library with Zig (`zig cc`), embed it under `j2c/`, extract it at class initialization and
 register the methods through `RegisterNatives`. The supported opcode set is constants,
 int locals, `iinc`, int arithmetic/bitwise ops, int comparisons, `goto`, `nop` and
-`ireturn`; every other instruction is rejected at selection time. Constructors, exception
-handlers, calls, fields, arrays, switches and monitors are not in the first slice. The
-artifact is a JAR plus one native library for the build platform and never a profile
-default. `J2cNativeTest` (12 checks) builds both variants, checks the `ACC_NATIVE` method, the
-loader initializer, the embedded library and the native result. No JNIC source was copied.
+`ireturn`; every other instruction is rejected at selection time. Int arithmetic uses
+`uint32_t` wrapping, shift counts are masked with `& 31`, division by zero throws
+`ArithmeticException`, and `MIN_VALUE / -1` is handled. Constructors, exception handlers,
+calls, fields, arrays, switches and monitors are not in the first slice. The artifact is a
+JAR plus one native library for the build platform and never a profile default.
+`J2cNativeTest` (12 checks) builds both variants, checks the `ACC_NATIVE` method, the loader
+initializer, the embedded library, and compares a loop of edge inputs against the JVM,
+including FORTRESS+hiding. No JNIC source was copied.
 
 ## Reference and licence position
 

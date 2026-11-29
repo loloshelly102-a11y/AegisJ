@@ -79,7 +79,7 @@ public final class ParameterPackingPass implements Pass {
             if (com.aegisj.analysis.AbiGuards.isShapeSensitive(ctx.analysis, cn.name)) continue;
 
             for (MethodNode mn : cn.methods) {
-                if (!eligible(ctx.config, cn, mn, handles)) continue;
+                if (!eligible(ctx, ctx.config, cn, mn, handles)) continue;
                 Type[] args = Type.getArgumentTypes(mn.desc);
                 String newDesc = PACKED_DESC_PREFIX + Type.getReturnType(mn.desc).getDescriptor();
                 String key = key(cn.name, mn.name, mn.desc);
@@ -116,13 +116,23 @@ public final class ParameterPackingPass implements Pass {
         ctx.metrics.increment("packing.sites", sites);
     }
 
-    private static boolean eligible(Config cfg, ClassNode cn, MethodNode mn,
+    private static boolean eligible(PassContext ctx, Config cfg, ClassNode cn, MethodNode mn,
                                     Set<String> handles) {
         if ((mn.access & Opcodes.ACC_PRIVATE) == 0) return false;
         if ((mn.access & Opcodes.ACC_STATIC) == 0) return false;
         if ((mn.access & (Opcodes.ACC_NATIVE | Opcodes.ACC_ABSTRACT
                 | Opcodes.ACC_SYNTHETIC | Opcodes.ACC_BRIDGE)) != 0) return false;
         if (mn.name == null || mn.name.startsWith("<") || "main".equals(mn.name)) return false;
+        if (cfg.packing.safe) {
+            if ((mn.access & Opcodes.ACC_VARARGS) != 0) return false;
+            if (ctx.analysis != null && ctx.analysis.reflectionStrings != null
+                    && ctx.analysis.reflectionStrings.contains(mn.name)) return false;
+            for (String packageName : cfg.packing.excludePackages) {
+                if (packageName == null || packageName.isBlank()) continue;
+                String prefix = packageName.trim().replace('.', '/');
+                if (cn.name.equals(prefix) || cn.name.startsWith(prefix + "/")) return false;
+            }
+        }
         Type[] args = Type.getArgumentTypes(mn.desc);
         if (args.length == 0 || args.length > Math.max(1, cfg.packing.maxParameters)) return false;
         if (handles.contains(key(cn.name, mn.name, mn.desc))) return false;

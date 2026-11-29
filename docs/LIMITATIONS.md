@@ -170,6 +170,12 @@ compute the marker and list the planted members. Hiding the members from the JVM
 would require a native agent, which is the same boundary as §2. Without a deployment secret
 the seed is in the artifact, so this is a cost, not a wall — exactly like §3.
 
+Runtime string scrubbing (`runtimeStringScrub`) is the same shape: it removes the plaintext
+KDF labels, resource names and failure messages from the injected runtime, but the decoder
+and its seed-derived key are in the artifact. It defeats grep/strings and a casual reader,
+not an analyst who reads `RuntimeStrings.d`. The two-stage loader is the next real
+improvement; this layer is cost, not cryptography.
+
 ### 8.2 Flattening declines methods the verifier cannot merge
 
 `ControlFlowFlattener` rebuilds a method as a dispatcher loop. A handler block is kept

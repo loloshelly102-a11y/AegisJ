@@ -12,9 +12,12 @@ import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.VarInsnNode;
+import org.objectweb.asm.util.CheckClassAdapter;
 
 import javax.tools.ToolProvider;
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -80,6 +83,7 @@ public final class SsaSlotSplittingTest {
         check("the split method still has the same descriptor",
                 onClass != null && onClass.methods.stream()
                         .anyMatch(m -> "(Z)Ljava/lang/String;".equals(m.desc)), "");
+        check("the split class passes CheckClassAdapter", verifies(on), "");
 
         Path cff = work.resolve("cff.jar");
         AegisException cffFailure = build(work, input, cff, true, true, "cff");
@@ -99,8 +103,27 @@ public final class SsaSlotSplittingTest {
         summary();
     }
 
-    private static boolean hasSwitch(ClassNode cn) {
-        if (cn == null) return false;
+    private static boolean verifies(Path jar) throws IOException {
+        try (JarFile file = new JarFile(jar.toFile())) {
+            var entries = file.entries();
+            while (entries.hasMoreElements()) {
+                JarEntry entry = entries.nextElement();
+                if (entry.isDirectory() || !entry.getName().endsWith(".class")) continue;
+                byte[] bytes;
+                try (var in = file.getInputStream(entry)) {
+                    bytes = in.readAllBytes();
+                }
+                StringWriter writer = new StringWriter();
+                CheckClassAdapter.verify(new ClassReader(bytes), false,
+                        new PrintWriter(writer));
+                if (writer.toString().contains("AnalyzerException")
+                        || writer.toString().contains("Error")) return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean hasSwitch(ClassNode cn) {        if (cn == null) return false;
         for (MethodNode mn : cn.methods) {
             if (!"(Z)Ljava/lang/String;".equals(mn.desc)) continue;
             for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null;

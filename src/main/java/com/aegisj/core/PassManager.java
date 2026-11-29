@@ -70,6 +70,7 @@ public final class PassManager {
                 // classes, and the seal is computed over their final bytes.
                 ReflectionMemberFilter.create(),
                 new ParameterPackingPass(),
+                new RuntimeStringScrubPass(),
                 new GIntegrityInjector(),
                 new HBaitDecoyGenerator(),
                 // H2: the decoy call graph runs behind H so the bait it references exists,

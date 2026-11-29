@@ -338,6 +338,9 @@ procedure in `README.md`; the bundled self-test deliberately stays offline.
 | `src/main/java/com/aegisj/module/J2cPass.java` | first-slice static-int J2C translator and Zig build |
 | `src/main/java/com/aegisj/j2c/J2cLoader.java` | embedded native library loader and `RegisterNatives` bridge |
 | `src/test/java/com/aegisj/J2cNativeTest.java` | native flag, loader, embedded library, exact result |
+| `src/main/java/com/aegisj/rt/RuntimeStrings.java` | seed-keyed decoder for scrubbed runtime literals |
+| `src/main/java/com/aegisj/module/RuntimeStringScrubPass.java` | rewrites eligible runtime LDC strings |
+| `src/test/java/com/aegisj/RuntimeStringScrubTest.java` | raw-message absence, decoder call, execution |
 | `docs/J2C.md` | clean-room J2C design informed by JNIC; not implemented |
 | `THIRD_PARTY_NOTICES.md` | JNIC-Rebuild MIT notice and the no-copy position |
 | `.github/workflows/ci.yml` | Windows full verification plus the dispatch/schedule JVM matrix |

@@ -26,6 +26,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -70,7 +71,8 @@ public final class J2cPass implements Pass {
             throw new AegisException("j2c.enabled requires j2c.methods");
         }
         ensureLoader(ctx);
-        Map<String, List<Selected>> byOwner = new LinkedHashMap<>();
+        List<Selected> all = new ArrayList<>();
+        Map<String, Integer> targets = new LinkedHashMap<>();
         int function = 0;
         for (String spec : ctx.config.j2c.methods) {
             String[] parts = split(spec);
@@ -92,20 +94,31 @@ public final class J2cPass implements Pass {
             if (mappedName != null) methodName = mappedName;
             MethodNode mn = find(cn, methodName);
             if (mn == null) throw new AegisException("j2c: no method " + spec);
-            validate(mn, spec);
-            byOwner.computeIfAbsent(cn.name, k -> new ArrayList<>())
-                    .add(new Selected(cn, mn, function++));
+            Selected selected = new Selected(cn, mn, function++);
+            all.add(selected);
+            targets.put(cn.name + "#" + mn.name + mn.desc, selected.function);
+        }
+        for (Selected selected : all) {
+            validate(selected.method, selected.owner.name + "#" + selected.method.name, targets);
+        }
+        Map<String, List<Selected>> byOwner = new LinkedHashMap<>();
+        for (Selected selected : all) {
+            byOwner.computeIfAbsent(selected.owner.name, k -> new ArrayList<>()).add(selected);
         }
 
         StringBuilder c = new StringBuilder(4096);
         c.append("#include <jni.h>\n#include <stdint.h>\n\n");
+        for (Selected selected : all) {
+            c.append(prototype(selected.method, selected.function));
+        }
+        c.append('\n');
         int table = 0;
         List<String> tables = new ArrayList<>();
         for (Map.Entry<String, List<Selected>> entry : byOwner.entrySet()) {
             ClassNode cn = entry.getValue().get(0).owner;
             List<Selected> methods = entry.getValue();
             for (Selected selected : methods) {
-                c.append(emitFunction(selected.method, selected.function));
+                c.append(emitFunction(selected.method, selected.function, targets));
             }
             String tableName = "t" + table;
             c.append("static JNINativeMethod ").append(tableName).append("[] = {\n");
@@ -132,7 +145,10 @@ public final class J2cPass implements Pass {
         String libName = System.getProperty("os.name", "").toLowerCase().contains("win")
                 ? "aegisj-j2c.dll" : "libaegisj-j2c.so";
         try {
-            ctx.workspace.resources.put("j2c/" + libName, Files.readAllBytes(library));
+            byte[] libraryBytes = Files.readAllBytes(library);
+            ctx.workspace.resources.put("j2c/" + libName, libraryBytes);
+            ctx.workspace.resources.put("j2c/" + libName + ".sha256",
+                    (sha256(libraryBytes) + "\n").getBytes(StandardCharsets.US_ASCII));
         } catch (IOException e) {
             throw new AegisException("j2c: cannot read compiled library", e);
         }
@@ -166,7 +182,8 @@ public final class J2cPass implements Pass {
         return null;
     }
 
-    private static void validate(MethodNode mn, String spec) throws AegisException {
+    private static void validate(MethodNode mn, String spec, Map<String, Integer> targets)
+            throws AegisException {
         if ((mn.access & Opcodes.ACC_STATIC) == 0
                 || (mn.access & (Opcodes.ACC_NATIVE | Opcodes.ACC_ABSTRACT)) != 0) {
             throw new AegisException("j2c: " + spec + " must be a non-native static method");
@@ -190,6 +207,15 @@ public final class J2cPass implements Pass {
              insn = insn.getNext()) {
             if (insn instanceof LabelNode || insn instanceof org.objectweb.asm.tree.LineNumberNode
                     || insn instanceof org.objectweb.asm.tree.FrameNode) continue;
+            if (insn instanceof MethodInsnNode call) {
+                if (call.getOpcode() != Opcodes.INVOKESTATIC
+                        || !targets.containsKey(call.owner + "#" + call.name + call.desc)) {
+                    throw new AegisException("j2c: " + spec
+                            + " calls a method that is not in the J2C set: "
+                            + call.owner + "#" + call.name);
+                }
+                continue;
+            }
             if (!supported(insn)) {
                 throw new AegisException("j2c: " + spec + " has unsupported opcode "
                         + insn.getOpcode());
@@ -216,20 +242,31 @@ public final class J2cPass implements Pass {
                 || op == Opcodes.IADD || op == Opcodes.ISUB || op == Opcodes.IMUL
                 || op == Opcodes.IDIV || op == Opcodes.IREM || op == Opcodes.INEG
                 || op == Opcodes.IAND || op == Opcodes.IOR || op == Opcodes.IXOR
-                || op == Opcodes.ISHL || op == Opcodes.ISHR
+                || op == Opcodes.ISHL || op == Opcodes.ISHR || op == Opcodes.IUSHR
                 || op == Opcodes.I2B || op == Opcodes.I2C || op == Opcodes.I2S
                 || op == Opcodes.IRETURN || op == Opcodes.NOP;
     }
 
-    private static String emitFunction(MethodNode mn, int index) {
+    private static String prototype(MethodNode mn, int index) {
+        Type[] args = Type.getArgumentTypes(mn.desc);
+        StringBuilder c = new StringBuilder();
+        c.append("JNIEXPORT jint JNICALL j2c_").append(index)
+                .append("(JNIEnv *env, jclass cls");
+        for (int i = 0; i < args.length; i++) c.append(", jint a").append(i);
+        c.append(");\n");
+        return c.toString();
+    }
+
+    private static String emitFunction(MethodNode mn, int index,
+                                       Map<String, Integer> targets) {
         Type[] args = Type.getArgumentTypes(mn.desc);
         StringBuilder c = new StringBuilder(2048);
         c.append("JNIEXPORT jint JNICALL j2c_").append(index)
                 .append("(JNIEnv *env, jclass cls");
         for (int i = 0; i < args.length; i++) c.append(", jint a").append(i);
-        c.append(") {\n  jint l[256]; jint s[256]; int sp = 0;\n");
-        for (int i = 0; i < args.length; i++) c.append("  l[").append(i).append("] = a")
-                .append(i).append(";\n");
+        c.append(") {\n  uint32_t l[256]; uint32_t s[256]; int sp = 0;\n");
+        for (int i = 0; i < args.length; i++) c.append("  l[").append(i)
+                .append("] = (uint32_t)a").append(i).append(";\n");
 
         Map<LabelNode, Integer> labels = new IdentityHashMap<>();
         int label = 0;
@@ -250,37 +287,76 @@ public final class J2cPass implements Pass {
                 case Opcodes.NOP -> { }
                 case Opcodes.ICONST_M1, Opcodes.ICONST_0, Opcodes.ICONST_1, Opcodes.ICONST_2,
                         Opcodes.ICONST_3, Opcodes.ICONST_4, Opcodes.ICONST_5 ->
-                        c.append("  s[sp++] = ").append(op - Opcodes.ICONST_0).append(";\n");
+                        c.append("  s[sp++] = (uint32_t)(")
+                                .append(op - Opcodes.ICONST_0).append(");\n");
                 case Opcodes.BIPUSH, Opcodes.SIPUSH ->
-                        c.append("  s[sp++] = ").append(((IntInsnNode) insn).operand).append(";\n");
-                case Opcodes.LDC -> c.append("  s[sp++] = ")
-                        .append(((LdcInsnNode) insn).cst).append(";\n");
+                        c.append("  s[sp++] = (uint32_t)(")
+                                .append(((IntInsnNode) insn).operand).append(");\n");
+                case Opcodes.LDC -> c.append("  s[sp++] = (uint32_t)(")
+                        .append(((LdcInsnNode) insn).cst).append(");\n");
                 case Opcodes.ILOAD -> c.append("  s[sp++] = l[")
                         .append(((VarInsnNode) insn).var).append("];\n");
                 case Opcodes.ISTORE -> c.append("  l[")
                         .append(((VarInsnNode) insn).var).append("] = s[--sp];\n");
                 case Opcodes.IINC -> c.append("  l[").append(((IincInsnNode) insn).var)
-                        .append("] += ").append(((IincInsnNode) insn).incr).append(";\n");
-                case Opcodes.IADD, Opcodes.ISUB, Opcodes.IMUL, Opcodes.IDIV, Opcodes.IREM,
-                        Opcodes.IAND, Opcodes.IOR, Opcodes.IXOR, Opcodes.ISHL, Opcodes.ISHR
-                        -> c.append("  { jint j2c_b = s[--sp], j2c_a = s[--sp]; ")
-                        .append("s[sp++] = j2c_a ").append(operator(op)).append(" j2c_b; }\n");
-                case Opcodes.INEG -> c.append("  s[sp - 1] = -s[sp - 1];\n");
-                case Opcodes.I2B -> c.append("  s[sp - 1] = (jint)(jbyte)s[sp - 1];\n");
-                case Opcodes.I2C -> c.append("  s[sp - 1] = (jint)(jchar)s[sp - 1];\n");
-                case Opcodes.I2S -> c.append("  s[sp - 1] = (jint)(jshort)s[sp - 1];\n");
+                        .append("] = (uint32_t)((jint)l[")
+                        .append(((IincInsnNode) insn).var).append("] + ")
+                        .append(((IincInsnNode) insn).incr).append(");\n");
+                case Opcodes.IADD, Opcodes.ISUB, Opcodes.IMUL, Opcodes.IAND,
+                        Opcodes.IOR, Opcodes.IXOR -> c.append(
+                        "  { uint32_t j2c_b = s[--sp], j2c_a = s[--sp]; s[sp++] = j2c_a ")
+                        .append(operator(op)).append(" j2c_b; }\n");
+                case Opcodes.ISHL -> c.append(
+                        "  { uint32_t j2c_b = s[--sp], j2c_a = s[--sp]; "
+                                + "s[sp++] = j2c_a << (j2c_b & 31u); }\n");
+                case Opcodes.ISHR -> c.append(
+                        "  { uint32_t j2c_b = s[--sp], j2c_a = s[--sp]; "
+                                + "s[sp++] = (uint32_t)((int32_t)j2c_a >> (j2c_b & 31u)); }\n");
+                case Opcodes.IUSHR -> c.append(
+                        "  { uint32_t j2c_b = s[--sp], j2c_a = s[--sp]; "
+                                + "s[sp++] = j2c_a >> (j2c_b & 31u); }\n");
+                case Opcodes.IDIV, Opcodes.IREM -> c.append(
+                        "  { jint j2c_b = (jint)s[--sp], j2c_a = (jint)s[--sp]; "
+                                + "if (j2c_b == 0) { (*env)->ThrowNew(env, "
+                                + "(*env)->FindClass(env, \"java/lang/ArithmeticException\"), "
+                                + "\"/ by zero\"); return 0; } ")
+                        .append(op == Opcodes.IDIV
+                                ? "if (j2c_a == INT32_MIN && j2c_b == -1) "
+                                + "s[sp++] = (uint32_t)INT32_MIN; "
+                                + "else s[sp++] = (uint32_t)(j2c_a / j2c_b); }\n"
+                                : "if (j2c_a == INT32_MIN && j2c_b == -1) s[sp++] = 0u; "
+                                + "else s[sp++] = (uint32_t)(j2c_a % j2c_b); }\n");
+                case Opcodes.INEG -> c.append("  s[sp - 1] = 0u - s[sp - 1];\n");
+                case Opcodes.I2B -> c.append("  s[sp - 1] = (uint32_t)(jbyte)s[sp - 1];\n");
+                case Opcodes.I2C -> c.append("  s[sp - 1] = (uint32_t)(jchar)s[sp - 1];\n");
+                case Opcodes.I2S -> c.append("  s[sp - 1] = (uint32_t)(jshort)s[sp - 1];\n");
                 case Opcodes.IFEQ, Opcodes.IFNE, Opcodes.IFLT, Opcodes.IFGE, Opcodes.IFGT,
-                        Opcodes.IFLE -> c.append("  if (s[--sp] ").append(compare(op))
+                        Opcodes.IFLE -> c.append("  if ((jint)s[--sp] ").append(compare(op))
                         .append(" 0) goto L")
                         .append(labels.get(((JumpInsnNode) insn).label)).append(";\n");
                 case Opcodes.IF_ICMPEQ, Opcodes.IF_ICMPNE, Opcodes.IF_ICMPLT,
                         Opcodes.IF_ICMPGE, Opcodes.IF_ICMPGT, Opcodes.IF_ICMPLE ->
-                        c.append("  { jint j2c_b = s[--sp], j2c_a = s[--sp]; if (j2c_a ")
-                                .append(compare(op)).append(" j2c_b) goto L")
+                        c.append("  { jint j2c_b = (jint)s[--sp], j2c_a = (jint)s[--sp]; ")
+                                .append("if (j2c_a ").append(compare(op))
+                                .append(" j2c_b) goto L")
                                 .append(labels.get(((JumpInsnNode) insn).label)).append("; }\n");
                 case Opcodes.GOTO -> c.append("  goto L")
                         .append(labels.get(((JumpInsnNode) insn).label)).append(";\n");
-                case Opcodes.IRETURN -> c.append("  return s[--sp];\n");
+                case Opcodes.INVOKESTATIC -> {
+                    MethodInsnNode call = (MethodInsnNode) insn;
+                    Integer target = targets.get(call.owner + "#" + call.name + call.desc);
+                    if (target == null) {
+                        throw new IllegalStateException("unvalidated call " + call.owner);
+                    }
+                    int count = Type.getArgumentTypes(call.desc).length;
+                    c.append("  { jint j2c_r = j2c_").append(target).append("(env, cls");
+                    for (int i = 0; i < count; i++) {
+                        c.append(", (jint)s[sp - ").append(count - i).append("]");
+                    }
+                    c.append("); sp -= ").append(count)
+                            .append("; s[sp++] = (uint32_t)j2c_r; }\n");
+                }
+                case Opcodes.IRETURN -> c.append("  return (jint)s[--sp];\n");
                 default -> throw new IllegalStateException("unsupported opcode " + op);
             }
         }
@@ -293,13 +369,9 @@ public final class J2cPass implements Pass {
             case Opcodes.IADD -> "+";
             case Opcodes.ISUB -> "-";
             case Opcodes.IMUL -> "*";
-            case Opcodes.IDIV -> "/";
-            case Opcodes.IREM -> "%";
             case Opcodes.IAND -> "&";
             case Opcodes.IOR -> "|";
             case Opcodes.IXOR -> "^";
-            case Opcodes.ISHL -> "<<";
-            case Opcodes.ISHR -> ">>";
             default -> throw new IllegalStateException("operator");
         };
     }
@@ -328,9 +400,16 @@ public final class J2cPass implements Pass {
             Path out = dir.resolve(lib);
             String jdk = System.getProperty("java.home");
             List<String> command = new ArrayList<>(List.of("zig", "cc", "-target", target,
-                    "-shared", "-O2", "-I" + jdk + "/include",
+                    "-shared", "-O2", "-s", "-fno-ident",
+                    "-I" + jdk + "/include",
                     "-I" + jdk + "/include/" + (windows ? "win32" : "linux"),
                     c.toString(), "-o", out.toString()));
+            if (windows) {
+                // Zig's PE linker already emits a deterministic image; lld rejects the
+                // GNU --no-insert-timestamp spelling.
+            } else {
+                command.add(command.size() - 3, "-Wl,--build-id=none");
+            }
             ProcessBuilder pb = new ProcessBuilder(command);
             pb.redirectErrorStream(true);
             Process process = pb.start();
@@ -349,8 +428,21 @@ public final class J2cPass implements Pass {
         }
     }
 
-    private static void nativize(MethodNode mn) {
-        mn.access |= Opcodes.ACC_NATIVE;
+    private static String sha256(byte[] data) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(data);
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                sb.append(Character.forDigit((b >>> 4) & 0xF, 16));
+                sb.append(Character.forDigit(b & 0xF, 16));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+
+    private static void nativize(MethodNode mn) {        mn.access |= Opcodes.ACC_NATIVE;
         mn.access &= ~Opcodes.ACC_ABSTRACT;
         mn.instructions = new InsnList();
         mn.tryCatchBlocks = new ArrayList<>();

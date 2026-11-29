@@ -508,6 +508,8 @@ public final class AegisGui {
         addToggle(grid, "traps", "Decompiler traps", true);
         addToggle(grid, "extraction", "Method extraction", true);
         addToggle(grid, "indirection", "Access indirection", true);
+        addToggle(grid, "ssa", "SSA slot splitting", true);
+        addToggle(grid, "packing", "Parameter packing", true);
         addToggle(grid, "integrity", "Anti-tamper", true);
         addToggle(grid, "bait", "Bait and decoys", true);
         addToggle(grid, "packager", "Packager", true);

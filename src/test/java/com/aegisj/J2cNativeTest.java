@@ -33,11 +33,45 @@ public final class J2cNativeTest {
 
             public final class Sample {
                 public static int add(int a, int b) {
-                    return a * 2 + b;
+                    return mul(a, 2) + b;
+                }
+
+                public static int div(int a, int b) {
+                    return a / b;
+                }
+
+                public static int rem(int a, int b) {
+                    return a % b;
+                }
+
+                public static int mul(int a, int b) {
+                    return a * b;
+                }
+
+                public static int shift(int a, int b) {
+                    return a << b;
                 }
 
                 public static void main(String[] args) {
                     System.out.println(add(3, 4));
+                    System.out.println(div(-7, 2));
+                    System.out.println(rem(-7, 2));
+                    System.out.println(mul(65536, 65536));
+                    System.out.println(shift(1, 33));
+                    System.out.println(div(Integer.MIN_VALUE, -1));
+                    try {
+                        div(1, 0);
+                    } catch (ArithmeticException expected) {
+                        System.out.println("div0");
+                    }
+                    int hash = 0;
+                    for (int i = -500; i <= 500; i++) {
+                        hash = hash * 31 + div(i, 7);
+                        hash = hash * 31 + rem(i, 7);
+                        hash = hash * 31 + mul(i, i);
+                        hash = hash * 31 + shift(i, i);
+                    }
+                    System.out.println(hash);
                 }
             }
             """;
@@ -52,7 +86,8 @@ public final class J2cNativeTest {
         Path work = Files.createTempDirectory("aegisj-j2c-test-");
         Path input = fixtureJar(work);
         String plain = run(input, "j2c.Sample");
-        check("the plaintext fixture runs", "10".equals(plain), "output=" + plain);
+        check("the plaintext fixture runs", plain != null && !plain.isBlank(),
+                "output=" + plain);
 
         Path off = work.resolve("off.jar");
         AegisException offFailure = build(work, input, off, false, "off");
@@ -90,10 +125,30 @@ public final class J2cNativeTest {
                         m -> "<clinit>".equals(m.name) && "()V".equals(m.desc)), "");
         check("the native library is embedded", entry(on, "j2c/aegisj-j2c.dll") != null,
                 "entries=" + entries(on));
+        check("the native library digest is embedded",
+                entry(on, "j2c/aegisj-j2c.dll.sha256") != null, "");
+
+        Path tampered = work.resolve("tampered.jar");
+        tamperLibrary(on, tampered);
+        String tamperedOut = run(tampered, onMain);
+        check("a replaced native library fails closed",
+                tamperedOut != null && !tamperedOut.contains("10")
+                        && tamperedOut.toLowerCase().contains("digest"),
+                "output=" + tamperedOut);
+
+        Path second = work.resolve("on2.jar");
+        AegisException secondFailure = build(work, input, second, true, "on2");
+        check("a second build with the same seed succeeds", secondFailure == null,
+                secondFailure == null ? "" : describe(secondFailure));
+        if (secondFailure == null) {
+            check("the native library build is deterministic",
+                    java.util.Arrays.equals(entry(on, "j2c/aegisj-j2c.dll"),
+                            entry(second, "j2c/aegisj-j2c.dll")), "");
+        }
 
         String protectedOut = run(on, onMain);
-        check("the translated artifact prints the native result",
-                "10".equals(protectedOut), "output=" + protectedOut);
+        check("the translated artifact prints exactly the Java result",
+                plain != null && plain.equals(protectedOut), "output=" + protectedOut);
 
         String secret = "j2c-fortress-secret-91c4";
         Path fortress = work.resolve("fortress.jar");
@@ -104,8 +159,8 @@ public final class J2cNativeTest {
             check("the FORTRESS artifact keeps the J2C loader cleartext",
                     entry(fortress, "com/aegisj/j2c/J2cLoader.class") != null, "");
             String fortressOut = runJarWithSecret(fortress, secret);
-            check("the FORTRESS + hideStructure J2C artifact prints the native result",
-                    "10".equals(fortressOut), "output=" + fortressOut);
+            check("the FORTRESS + hideStructure J2C artifact prints the Java result",
+                    plain != null && plain.equals(fortressOut), "output=" + fortressOut);
         }
 
         summary();
@@ -126,6 +181,10 @@ public final class J2cNativeTest {
                     + "  enabled: true\n"
                     + "  methods:\n"
                     + "    - j2c.Sample#add\n"
+                    + "    - j2c.Sample#div\n"
+                    + "    - j2c.Sample#rem\n"
+                    + "    - j2c.Sample#mul\n"
+                    + "    - j2c.Sample#shift\n"
                     + "constants:\n"
                     + "  keyFromEnvironment: true\n"
                     + "verify:\n"
@@ -143,6 +202,10 @@ public final class J2cNativeTest {
         cfg.j2c.enabled = true;
         cfg.j2c.methods.clear();
         cfg.j2c.methods.add("j2c.Sample#add");
+        cfg.j2c.methods.add("j2c.Sample#div");
+        cfg.j2c.methods.add("j2c.Sample#rem");
+        cfg.j2c.methods.add("j2c.Sample#mul");
+        cfg.j2c.methods.add("j2c.Sample#shift");
         cfg.verify.enabled = false;
         cfg.input = input;
         cfg.output = output;
@@ -192,6 +255,28 @@ public final class J2cNativeTest {
         }
     }
 
+    private static void tamperLibrary(Path source, Path target) throws IOException {
+        try (JarFile in = new JarFile(source.toFile());
+             JarOutputStream out = new JarOutputStream(Files.newOutputStream(target))) {
+            var entries = in.entries();
+            while (entries.hasMoreElements()) {
+                JarEntry entry = entries.nextElement();
+                if (entry.isDirectory()) continue;
+                byte[] bytes;
+                if (entry.getName().endsWith("aegisj-j2c.dll")) {
+                    bytes = new byte[]{1, 2, 3, 4};
+                } else {
+                    try (var stream = in.getInputStream(entry)) {
+                        bytes = stream.readAllBytes();
+                    }
+                }
+                out.putNextEntry(new JarEntry(entry.getName()));
+                out.write(bytes);
+                out.closeEntry();
+            }
+        }
+    }
+
     private static List<String> entries(Path jar) throws IOException {
         List<String> out = new ArrayList<>();
         try (JarFile file = new JarFile(jar.toFile())) {
@@ -236,6 +321,10 @@ public final class J2cNativeTest {
                     + "  enabled: " + enabled + "\n"
                     + "  methods:\n"
                     + "    - j2c.Sample#add\n"
+                    + "    - j2c.Sample#div\n"
+                    + "    - j2c.Sample#rem\n"
+                    + "    - j2c.Sample#mul\n"
+                    + "    - j2c.Sample#shift\n"
                     + "keyedCff:\n"
                     + "  enabled: false\n"
                     + "keyDispatch:\n"
@@ -269,6 +358,10 @@ public final class J2cNativeTest {
         cfg.j2c.enabled = enabled;
         cfg.j2c.methods.clear();
         cfg.j2c.methods.add("j2c.Sample#add");
+        cfg.j2c.methods.add("j2c.Sample#div");
+        cfg.j2c.methods.add("j2c.Sample#rem");
+        cfg.j2c.methods.add("j2c.Sample#mul");
+        cfg.j2c.methods.add("j2c.Sample#shift");
         cfg.keyedCff.enabled = false;
         cfg.keyDispatch.enabled = false;
         cfg.extraction.enabled = false;

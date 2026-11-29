@@ -74,6 +74,8 @@ public final class Headless {
         if (s.containsKey("traps")) cfg.decompilerTraps.enabled = bool(s, "traps");
         if (s.containsKey("extraction")) cfg.extraction.enabled = bool(s, "extraction");
         if (s.containsKey("indirection")) cfg.indirection.enabled = bool(s, "indirection");
+        if (s.containsKey("ssa")) cfg.ssa.enabled = bool(s, "ssa");
+        if (s.containsKey("packing")) cfg.packing.enabled = bool(s, "packing");
         if (s.containsKey("integrity")) cfg.integrity.enabled = bool(s, "integrity");
         if (s.containsKey("bait")) cfg.bait.enabled = bool(s, "bait");
         if (s.containsKey("packager")) cfg.packager.enabled = bool(s, "packager");

@@ -4,6 +4,7 @@ import com.aegisj.core.AegisException;
 import com.aegisj.core.Config;
 import com.aegisj.core.Pass;
 import com.aegisj.core.PassContext;
+import com.aegisj.ingest.JarWriter;
 import com.aegisj.ingest.Workspace;
 import com.aegisj.rt.CipherKit;
 import com.aegisj.rt.StatefulDecoder;
@@ -264,7 +265,7 @@ public final class StatefulDecoderPass implements Pass {
         Map<String, String> digests = new HashMap<>();
         for (String owner : slots.values()) {
             ClassNode cn = ws.classes.get(owner);
-            if (cn != null) digests.put(owner, sha256Hex(serialize(cn)));
+            if (cn != null) digests.put(owner, sha256Hex(JarWriter.serialize(cn, ws)));
         }
         for (Map.Entry<LdcInsnNode, String> slot : slots.entrySet()) {
             String digest = digests.get(slot.getValue());
@@ -408,8 +409,7 @@ public final class StatefulDecoderPass implements Pass {
      * through the shared JarWriter: ITEM I's digests must be reproducible from this pass
      * alone, independent of other build-time modules that may rewrite JarWriter.
      */
-    private static byte[] serialize(ClassNode cn) {
-        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+    private static byte[] serialize(ClassNode cn) {        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
         cn.accept(cw);
         return cw.toByteArray();
     }
