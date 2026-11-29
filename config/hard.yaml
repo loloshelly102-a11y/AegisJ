@@ -1,0 +1,131 @@
+# ============================================================================
+# AegisJ HARD profile — strong obfuscation plus integrity and decoys; the
+# default for release builds. Virtualizer and packager are intentionally off
+# (use fortress.yaml for those). Values match Config.applyProfile() for HARD.
+# ============================================================================
+
+profile: HARD
+seed: 25214903917
+input: input.jar
+output: output.jar
+mappingFile: mapping.txt
+canaryFile: aegisj-canary.txt
+emitMapping: true
+verbose: true
+
+excludedClasses: []
+excludedMembers: []
+entryPoints: []
+
+renamer:
+  enabled: true
+  overloads: true
+  homoglyphs: true          # confusable Unicode identifiers
+  dictionary: false
+  flattenPackages: false
+  stripDebug: true
+  scrambleLineNumbers: true
+  stackTraceTranslator: true
+
+trimmer:
+  enabled: true
+  keepDecoys: true
+  poisonUnusedDeletion: false
+
+constants:
+  enabled: true
+  tier: STRONG              # AES-GCM with per-literal keys derived from build seed
+  encryptStrings: true
+  encryptInts: true
+  encryptLongs: true
+  callerCheck: true         # StackWalker caller verification
+  keyFromEnvironment: false
+  integerLongMbaBlending: true
+  decoyConstants: true      # shift adversary key extraction indices
+  writeFieldsTwice: true    # defeat one-PUTSTATIC inlining
+  runtimeAlgorithmStrings: true
+  nonzeroDerivedIv: true    # decisive break against the offline DES family
+  callerDerivedKey: true
+  constantDynamic: false
+  encryptedStatics: true
+  # P71: move ConstantValue fields into encrypted <clinit>/constructor initialisers.
+  stripFieldValues: true
+  stripFieldValuesKinds: [string, int, long]
+  decryptorNames: []
+
+reflection:
+  enabled: true
+  hideAccess: true
+  methodHandles: true
+  invokedynamic: true
+  callerCheckStackWalker: true
+  twoHopIndy: true          # per-class XOR-encoded two-hop indirection
+  dummyBsmArgs: true
+  bsmArity: 5
+  customBsmDescriptor: true
+  specialCallerMismatch: true
+
+controlFlow:
+  enabled: true
+  opaquePredicates: true
+  bogusFlow: true
+  flattening: true
+  mba: true
+  exceptionObfuscation: false # reserved for FORTRESS
+  verifierHostile: false      # reserved for FORTRESS
+  ifAcmpeqPredicates: true
+  branchFlattening: true
+  mutableCallSiteMorphing: false
+  jsrRetDivergence: false
+  maxSpeedOverheadPercent: 10
+
+virtualizer:
+  enabled: false            # HARD leaves VM off for speed
+  methods: []
+  randomizedIsaPerBuild: true
+  encryptedOperands: true
+  superinstructions: true
+  nativeInterpreter: false
+  hiddenClassPayload: false
+  statefulDecode: true
+
+integrity:
+  enabled: true
+  perClassChecksums: true
+  jarSignatureChecks: true
+  jarSealing: false
+  agentDebugDetection: true
+  rawByteChecksums: true
+  multiHashRegistry: true
+  watchdogSampling: true
+  nullCallerGuard: true     # SSVM null caller returns poison
+  responsePolicy: SILENT_WRONG
+
+bait:
+  enabled: true
+  decoyClasses: true
+  honeypots: true
+  fakeDecryptors: true
+  beacon: false
+  canary: true
+  fakeChangelog: true
+  serviceDecoys: true
+  poisonedFallback: true
+  lureCount: 100
+
+packager:
+  enabled: false            # no archive encryption in HARD
+  archiveEncryption: true
+  cipher: AES/GCM/NoPadding
+  customClassLoader: true
+  hiddenClass: false
+  nativeBootstrap: false
+  multiReleaseHardening: true
+  stripSourceResources: true # an input JAR may ship its own .java files
+
+verify:
+  enabled: true
+  decompilerResistanceThreshold: 90
+  runExternalTools: false
+  simulateTamper: true
+  regressionCommands: []

@@ -1,0 +1,201 @@
+# ============================================================================
+# AegisJ FORTRESS profile — every layer on: MAXIMUM constants, hostile CFO,
+# VM virtualization, archive packing, 3000 decoys. Highest protection,
+# highest size/speed cost. Values match Config.applyProfile() for FORTRESS.
+# ============================================================================
+
+profile: FORTRESS
+seed: 25214903917
+input: input.jar
+output: output.jar
+mappingFile: mapping.txt
+canaryFile: aegisj-canary.txt
+emitMapping: true
+verbose: true
+
+excludedClasses: []
+excludedMembers: []
+entryPoints: []
+
+renamer:
+  enabled: true
+  overloads: true
+  homoglyphs: true
+  dictionary: false
+  # P11: packages are NOT flattened here. Every application package moves to a
+  # seed-derived neutral package (x<base36>/) instead, one to one with the original.
+  # Flattening would collapse the program into the default package and undo that.
+  flattenPackages: false
+  stripDebug: true
+  scrambleLineNumbers: true
+  stackTraceTranslator: true
+  reorderMembers: true        # member declaration order is a source fingerprint
+  junkAttributes: true        # unknown class-level attributes confuse the class model
+
+trimmer:
+  enabled: true
+  keepDecoys: true
+  poisonUnusedDeletion: true # poison unused-method deletion with reflective invalid method
+
+constants:
+  enabled: true
+  tier: MAXIMUM             # environment/license-derived keys
+  encryptStrings: true
+  encryptInts: true
+  encryptLongs: true
+  callerCheck: true
+  keyFromEnvironment: true  # FORTRESS derives keys from environment material
+  integerLongMbaBlending: true
+  decoyConstants: true
+  writeFieldsTwice: true
+  runtimeAlgorithmStrings: true
+  nonzeroDerivedIv: true
+  callerDerivedKey: true
+  constantDynamic: true     # Condy strings defeat offline extraction
+  encryptedStatics: true
+  # P71: every ConstantValue field becomes an encrypted initialiser.
+  stripFieldValues: true
+  stripFieldValuesKinds: [string, int, long]
+  decryptorNames: []
+
+reflection:
+  enabled: true
+  hideAccess: true
+  methodHandles: true
+  invokedynamic: true
+  callerCheckStackWalker: true
+  twoHopIndy: true
+  dummyBsmArgs: true
+  bsmArity: 5
+  customBsmDescriptor: true
+  specialCallerMismatch: true
+
+controlFlow:
+  enabled: true
+  opaquePredicates: true
+  bogusFlow: true
+  flattening: true
+  mba: true
+  exceptionObfuscation: true  # ZKM-style exception flow enabled
+  verifierHostile: true       # crafted frames / handler tricks enabled
+  ifAcmpeqPredicates: true
+  branchFlattening: true
+  mutableCallSiteMorphing: true # E4 morphing enabled
+  jsrRetDivergence: true      # JSR/RET verifier divergence tricks
+  e3AllIndy: true             # every reflective call site becomes an indy
+  e4CallSiteMorphing: true    # E4 call-site morphing
+  e5ArithmeticCircuit: true   # E5 arithmetic-circuit predicates
+  emitZkmShapes: true         # ZKM-style opcode shapes
+  timeWasters: true           # C2: decompiler time-wasting constructs
+  maxSpeedOverheadPercent: 25 # fortress accepts large overhead
+
+virtualizer:
+  enabled: true             # VM virtualization on
+  methods: []               # add critical methods, e.g. com/acme/License.check#verify
+  randomizedIsaPerBuild: true
+  encryptedOperands: true
+  superinstructions: true
+  nativeInterpreter: false  # enable only with a shipped JNI stub
+  hiddenClassPayload: true  # defineHiddenClass carrier
+  statefulDecode: true
+
+integrity:
+  enabled: true
+  perClassChecksums: true
+  jarSignatureChecks: true
+  jarSealing: true
+  agentDebugDetection: true
+  rawByteChecksums: true
+  multiHashRegistry: true
+  watchdogSampling: true
+  nullCallerGuard: true
+  responsePolicy: SILENT_WRONG
+  # --- round 5: six further tamper layers --------------------------------------
+  # Two independent archive digests (byte + structural shape) and a normalised resource
+  # digest, all computed over the FINAL jar; the decoder hashes its own entry once; the
+  # payload loader rejects a shadowed class name; a canary method is compared at startup.
+  byteLayerIndex: true
+  shapeIndex: true
+  resourceIndex: true
+  decoderSelfCheck: true
+  loaderAttestation: true
+  canaryTripwire: true
+  counterEscalation: true
+  counterEscalationAfter: 1
+
+bait:
+  enabled: true
+  decoyClasses: true
+  honeypots: true
+  fakeDecryptors: true
+  beacon: false             # opt-in network callback
+  canary: true
+  fakeChangelog: true
+  serviceDecoys: true
+  poisonedFallback: true
+  lureCount: 3000           # FORTRESS floods with 3000 lures
+  # H2: the decoy surface is referenced from every application class (no orphan island) and
+  # a mirrored class shares the simple name of a real one.
+  decoyCallGraph: true
+  decoyCallGraphClasses: 96
+  mirrorClasses: 8
+
+# --- decompiler traps ----------------------------------------------------------
+decompilerTraps:
+  enabled: true
+  finallyDepth: 2           # strictly nested exception ranges only
+  wideInstructions: true
+  descriptorPadding: true
+  antiDecompilerLevel: 2
+  antiDeobfuscatorLevel: 2
+  hashOperators: true
+  stringPool: true
+  ahegao: true
+
+# --- method extraction ---------------------------------------------------------
+extraction:
+  enabled: true
+  dispersionPercent: 25
+
+# --- signature-level protections -----------------------------------------------
+# P59: every eligible method receives a hidden long; every call site pushes its key and
+# the callee fails closed on a zero key.
+keyDispatch:
+  enabled: true
+# P60: eligible bodies become a dispatcher loop over random block tokens with a poison path.
+# The flattener declines any method whose verifier shape it cannot preserve.
+keyedCff:
+  enabled: true
+
+# --- external access indirection (P70) -----------------------------------------
+# Every access to a public member of a class outside the archive becomes a generated
+# static wrapper in a per-package carrier class.
+indirection:
+  enabled: true
+  maxSites: 60000
+  carriers: 4
+  includeFields: true
+  includeMethods: true
+
+packager:
+  enabled: true             # AES-GCM archive + custom classloader
+  archiveEncryption: true
+  cipher: AES/GCM/NoPadding
+  customClassLoader: true
+  hiddenClass: true
+  nativeBootstrap: false    # enable only with a native stub
+  multiReleaseHardening: true # harden META-INF/versions/** too
+  # Bind every key derivation to an out-of-band deployment secret. The secret is read from
+  # the 'aegisj.key' system property or the 'AEGISJ_KEY' environment variable; the build
+  # fails closed when it is absent, and the protected JAR needs it at run time too.
+  payloadSecret: true
+  # Remove .java/.kt/.scala/... resources from the artifact. An input JAR that ships its
+  # own sources would hand the complete program to whoever opens the protected JAR.
+  stripSourceResources: true
+
+verify:
+  enabled: true
+  decompilerResistanceThreshold: 90
+  runExternalTools: false   # set true to print the full external tool plan
+  simulateTamper: true
+  regressionCommands: []    # recommended for packager builds, e.g. ["java -jar {jar} --selftest"]

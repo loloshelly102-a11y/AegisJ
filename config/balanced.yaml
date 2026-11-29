@@ -1,0 +1,128 @@
+# ============================================================================
+# AegisJ BALANCED profile — HARD-off subset: fast builds, minimal behaviour
+# change, light obfuscation. The loader applies profile tuning AFTER this file,
+# so the values here already reflect the BALANCED outcome.
+# ============================================================================
+
+profile: BALANCED           # FAST-cost tier, virtualizer/packager off
+seed: 25214903917
+input: input.jar
+output: output.jar
+mappingFile: mapping.txt
+canaryFile: aegisj-canary.txt
+emitMapping: true
+verbose: true
+
+excludedClasses: []
+excludedMembers: []
+entryPoints: []
+
+renamer:
+  enabled: true
+  overloads: true
+  homoglyphs: true
+  dictionary: false
+  flattenPackages: false
+  stripDebug: true
+  scrambleLineNumbers: true
+  stackTraceTranslator: true
+
+trimmer:
+  enabled: true
+  keepDecoys: true
+  poisonUnusedDeletion: false
+
+constants:
+  enabled: true
+  tier: FAST                # BALANCED forces FAST (roller cipher, lowest cost)
+  encryptStrings: true
+  encryptInts: true
+  encryptLongs: true
+  callerCheck: false        # BALANCED disables caller checks
+  keyFromEnvironment: false
+  integerLongMbaBlending: true
+  decoyConstants: true
+  writeFieldsTwice: true
+  runtimeAlgorithmStrings: true
+  nonzeroDerivedIv: true
+  callerDerivedKey: false
+  constantDynamic: false
+  encryptedStatics: true
+  decryptorNames: []
+
+reflection:
+  enabled: true
+  hideAccess: true
+  methodHandles: true
+  invokedynamic: true
+  callerCheckStackWalker: false
+  twoHopIndy: false         # BALANCED disables the second indy hop
+  dummyBsmArgs: true
+  bsmArity: 5
+  customBsmDescriptor: true
+  specialCallerMismatch: false
+
+controlFlow:
+  enabled: true
+  opaquePredicates: true
+  bogusFlow: true
+  flattening: true
+  mba: true
+  exceptionObfuscation: false # BALANCED disables ZKM exception flow
+  verifierHostile: false
+  ifAcmpeqPredicates: true
+  branchFlattening: false   # BALANCED disables branch flattening
+  mutableCallSiteMorphing: false
+  jsrRetDivergence: false
+  maxSpeedOverheadPercent: 10
+
+virtualizer:
+  enabled: false            # BALANCED never virtualizes
+  methods: []
+  randomizedIsaPerBuild: true
+  encryptedOperands: true
+  superinstructions: true
+  nativeInterpreter: false
+  hiddenClassPayload: false
+  statefulDecode: true
+
+integrity:
+  enabled: true
+  perClassChecksums: true
+  jarSignatureChecks: true
+  jarSealing: false
+  agentDebugDetection: true
+  rawByteChecksums: true
+  multiHashRegistry: true
+  watchdogSampling: true
+  nullCallerGuard: true
+  responsePolicy: CORRUPT_STATE # BALANCED uses non-silent corruption
+
+bait:
+  enabled: true
+  decoyClasses: true
+  honeypots: true
+  fakeDecryptors: true
+  beacon: false
+  canary: true
+  fakeChangelog: true
+  serviceDecoys: true
+  poisonedFallback: true
+  lureCount: 20             # BALANCED uses 20 lures
+
+packager:
+  enabled: false            # BALANCED never packages
+  archiveEncryption: true
+  cipher: AES/GCM/NoPadding
+  customClassLoader: true
+  hiddenClass: false
+  nativeBootstrap: false
+  multiReleaseHardening: true
+  stripSourceResources: true # an input JAR may ship its own .java files
+
+verify:
+  enabled: true
+  decompilerResistanceThreshold: 70 # lighter profile => lighter score expectation
+  runExternalTools: false
+  simulateTamper: true
+  regressionCommands: []

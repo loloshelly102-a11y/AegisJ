@@ -1,0 +1,164 @@
+# ============================================================================
+# AegisJ default profile — most protections on at moderate cost.
+# Load with:  aegisj -c config/aegisj-default.yaml -i app.jar -o app.protected.jar
+# Every key below maps exactly to a field in com.aegisj.core.Config.
+# Unknown keys are ignored by the loader (forward compatible).
+# ============================================================================
+
+# --- global -----------------------------------------------------------------
+profile: HARD              # BALANCED | HARD | FORTRESS (scales every module)
+seed: 25214903917          # deterministic build seed (0x5DEECE66D); same seed => same output
+input: input.jar           # input JAR placeholder (CLI -i overrides)
+output: output.jar         # output JAR placeholder (CLI -o overrides)
+mappingFile: mapping.txt   # rename map for stack-trace translation
+canaryFile: aegisj-canary.txt
+emitMapping: true          # write the rename mapping file
+verbose: true              # per-pass pipeline logging
+
+# Members that must keep their names (reflection, serialization, framework boundaries).
+excludedClasses: []        # e.g. ["com/acme/api/", "com/acme/model/"]
+excludedMembers: []        # e.g. ["com/acme/Foo.main", "getPassword"]
+entryPoints: []            # roots for trimming reachability analysis
+
+# --- A: renamer --------------------------------------------------------------
+renamer:
+  enabled: true
+  overloads: true          # many methods share a short name, different signatures
+  homoglyphs: true         # Unicode confusables (Cyrillic/Greek look-alikes)
+  dictionary: false        # word-like names instead of short glyphs
+  flattenPackages: false   # collapse package hierarchy
+  stripDebug: true         # remove SourceFile, InnerClasses, Signature, annotations
+  scrambleLineNumbers: true # keep line numbers but scramble them + mapping
+  stackTraceTranslator: true # emit a utility that unscrambles stack traces
+
+# --- B: trimmer --------------------------------------------------------------
+trimmer:
+  enabled: true
+  keepDecoys: true          # never delete bait/decoy classes
+  poisonUnusedDeletion: false # plant reflectively-called invalid method (plan 3.3 CGF)
+
+# --- C: constant encryptor ---------------------------------------------------
+constants:
+  enabled: true
+  tier: STRONG              # FAST (roller) | STRONG (AES-GCM) | MAXIMUM (env-derived key)
+  encryptStrings: true
+  encryptInts: true
+  encryptLongs: true
+  callerCheck: true         # decryptor verifies its caller via StackWalker
+  keyFromEnvironment: false # derive key from environment/license material
+  integerLongMbaBlending: true # (a^b)+2*(a&b) style mixing
+  decoyConstants: true      # extra IntInsnNode/LDC to shift adversary key extraction
+  writeFieldsTwice: true    # defeats InlineStaticField (one-PUTSTATIC assumption)
+  runtimeAlgorithmStrings: true # build "AES/GCM/NoPadding" at runtime
+  nonzeroDerivedIv: true    # key-derived nonzero IV (breaks offline DES family)
+  callerDerivedKey: true    # caller hash is a real key input (qProtect Q9)
+  constantDynamic: false    # emit CONSTANT_Dynamic strings
+  encryptedStatics: true
+  # P71: move ConstantValue fields into encrypted <clinit>/constructor initialisers.
+  stripFieldValues: true
+  stripFieldValuesKinds: [string, int, long]
+  decryptorNames: []        # explicit injected decryptor names (empty = random)
+
+# --- D: reflection / hide-access rewriter -----------------------------------
+reflection:
+  enabled: true
+  hideAccess: true          # convert direct access to reflective/indy calls
+  methodHandles: true
+  invokedynamic: true
+  callerCheckStackWalker: true
+  twoHopIndy: true          # two-hop indy with per-class XOR-encoded name
+  dummyBsmArgs: true        # add bsmArgs where detectors require none
+  bsmArity: 5               # bootstrap argument count (5 misses Q6/Q7 fixed descs)
+  customBsmDescriptor: true
+  specialCallerMismatch: true
+
+# --- E: control-flow engine --------------------------------------------------
+controlFlow:
+  enabled: true
+  opaquePredicates: true
+  bogusFlow: true
+  flattening: true          # dispatcher loop + state switch
+  mba: true                 # mixed boolean-arithmetic substitution
+  exceptionObfuscation: false # ZKM-style try/catch/finally flow (FORTRESS turns on)
+  verifierHostile: false    # crafted frames / goto into handlers (FORTRESS turns on)
+  ifAcmpeqPredicates: true  # IF_ACMPEQ on interned literals (never constant-folded)
+  branchFlattening: true    # branch-based flattening survives fixed-point CFG cleanup
+  mutableCallSiteMorphing: false # E4 MutableCallSite/SwitchPoint morphing
+  jsrRetDivergence: false   # JSR/RET where JVM verifier and ASM disagree
+  maxSpeedOverheadPercent: 10
+
+# --- F: virtualizer (opt-in) -------------------------------------------------
+virtualizer:
+  enabled: false            # HARD profile keeps VM off; FORTRESS turns it on
+  methods: []               # e.g. ["com/acme/License.check", "com/acme/Key.secret"]
+  randomizedIsaPerBuild: true
+  encryptedOperands: true
+  superinstructions: true
+  nativeInterpreter: false  # optional JNI core
+  hiddenClassPayload: false # defineHiddenClass payload
+  statefulDecode: true      # order-dependent decode (not locally reversible)
+
+# --- G: integrity / anti-tamper ----------------------------------------------
+integrity:
+  enabled: true
+  perClassChecksums: true   # per-class SHA-256 registry
+  jarSignatureChecks: true
+  jarSealing: false
+  agentDebugDetection: true # -javaagent / -agentlib:jdwp / -xdebug detection
+  rawByteChecksums: true
+  multiHashRegistry: true
+  watchdogSampling: true    # sample registry every 32 calls
+  nullCallerGuard: true     # SSVM always passes null lookupClass (C18)
+  responsePolicy: SILENT_WRONG # SILENT_WRONG | CORRUPT_STATE | DELAYED | CRASH
+
+# --- H: bait / decoy ---------------------------------------------------------
+bait:
+  enabled: true
+  decoyClasses: true        # LicenseValidator, SecretKey, Decryptor, NativeBridge
+  honeypots: true           # PASSWORD="hunter2", fake API_KEY fields
+  fakeDecryptors: true
+  beacon: false             # network callback when a decoy is unpacked
+  canary: true              # unique per-build watermark
+  fakeChangelog: true
+  serviceDecoys: true
+  poisonedFallback: true    # silent-wrong fallback decrypter shape
+  lureCount: 100
+
+# --- I: packager (opt-in) ----------------------------------------------------
+packager:
+  enabled: false            # HARD keeps archives plain; FORTRESS turns encryption on
+  archiveEncryption: true
+  cipher: AES/GCM/NoPadding
+  customClassLoader: true
+  hiddenClass: false
+  nativeBootstrap: false
+  multiReleaseHardening: true # also harden META-INF/versions/** classes
+  stripSourceResources: true # an input JAR may ship its own .java files
+
+# --- P70: external access indirection (FORTRESS turns on) ---------------------
+indirection:
+  enabled: false            # replace public external accesses with static wrappers
+  maxSites: 60000
+  carriers: 4               # carrier classes per package
+  includeFields: true
+  includeMethods: true
+
+# --- P72: per-package protection profiles ------------------------------------
+# Optional policy layer over the global switches. Keys are package prefixes
+# (source or internal form); each facet is resolved by longest-prefix match and
+# inherits from the next matching entry, then from the global value.
+# protection:
+#   profiles:
+#     com.example.api:
+#       rename: false
+#       constants: false
+#     com.example.api.dto:
+#       integrity: false
+
+# --- verification harness ----------------------------------------------------
+verify:
+  enabled: true
+  decompilerResistanceThreshold: 90 # 0-100 heuristic score required to pass
+  runExternalTools: false   # document jadx/CFR/java-deobfuscator/JVMTI/SSVM plan only
+  simulateTamper: true      # byte-flip + repackage simulation in temp copies
+  regressionCommands: []    # e.g. ["java -jar {jar} --selftest"]
