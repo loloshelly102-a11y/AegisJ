@@ -81,10 +81,14 @@ $tests = @(
     'com.aegisj.ConstantFieldStripperTest',
     'com.aegisj.ProtectionProfileTest',
     'com.aegisj.ConcatRecipeTest',
+    'com.aegisj.ConstantCoverageTest',
+    'com.aegisj.MetadataScrubTest',
     'com.aegisj.LoaderApiGateTest',
     'com.aegisj.DecoyCallGraphTest',
     'com.aegisj.TimeWasterTest',
+    'com.aegisj.TimeWasterHotLoopTest',
     'com.aegisj.TamperLayerTest',
+    'com.aegisj.KeyedIndexTest',
     'com.aegisj.AntiTamperHardeningTest'
 )
 foreach ($java in $jvms) {

@@ -30,6 +30,7 @@ renamer:
   stripDebug: true         # remove SourceFile, InnerClasses, Signature, annotations
   scrambleLineNumbers: true # keep line numbers but scramble them + mapping
   stackTraceTranslator: true # emit a utility that unscrambles stack traces
+  scrubMetadata: false       # FORTRESS removes Kotlin/Scala metadata and signatures
 
 # --- B: trimmer --------------------------------------------------------------
 trimmer:
@@ -44,6 +45,9 @@ constants:
   encryptStrings: true
   encryptInts: true
   encryptLongs: true
+  encryptFloats: true
+  encryptDoubles: true
+  encryptClassLiterals: true
   callerCheck: true         # decryptor verifies its caller via StackWalker
   keyFromEnvironment: false # derive key from environment/license material
   integerLongMbaBlending: true # (a^b)+2*(a&b) style mixing
@@ -110,6 +114,7 @@ integrity:
   watchdogSampling: true    # sample registry every 32 calls
   nullCallerGuard: true     # SSVM always passes null lookupClass (C18)
   responsePolicy: SILENT_WRONG # SILENT_WRONG | CORRUPT_STATE | DELAYED | CRASH
+  neutralFailure: true
 
 # --- H: bait / decoy ---------------------------------------------------------
 bait:

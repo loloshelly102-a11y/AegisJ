@@ -23,6 +23,7 @@ import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.LabelNode;
 import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.LocalVariableNode;
+import org.objectweb.asm.tree.LookupSwitchInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TableSwitchInsnNode;
@@ -169,7 +170,8 @@ public final class TimeWasterPass implements Pass {
             ensureSeedField(cn, classSeed);
             Random random = new Random(classSeed);
             for (MethodNode mn : targets) {
-                constructs += inject(cn, mn, random, classSeed);
+                constructs += inject(cn, mn, random, classSeed,
+                        ctx.config.controlFlow.timeWasterLoopOnLoopedMethods);
                 methods++;
             }
         }
@@ -241,13 +243,44 @@ public final class TimeWasterPass implements Pass {
     // Injection
     // -----------------------------------------------------------------
 
-    private static int inject(ClassNode cn, MethodNode mn, Random random, long classSeed) {
+    private static boolean hasBackwardBranch(MethodNode mn) {
+        java.util.IdentityHashMap<AbstractInsnNode, Integer> index =
+                new java.util.IdentityHashMap<>();
+        int ordinal = 0;
+        for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null;
+             insn = insn.getNext()) {
+            index.put(insn, ordinal++);
+        }
+        for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null;
+             insn = insn.getNext()) {
+            int at = index.get(insn);
+            if (insn instanceof JumpInsnNode jump && index.get(jump.label) <= at) return true;
+            if (insn instanceof TableSwitchInsnNode table) {
+                if (index.get(table.dflt) <= at) return true;
+                for (LabelNode label : table.labels) {
+                    if (index.get(label) <= at) return true;
+                }
+            }
+            if (insn instanceof LookupSwitchInsnNode lookup) {
+                if (index.get(lookup.dflt) <= at) return true;
+                for (LabelNode label : lookup.labels) {
+                    if (index.get(label) <= at) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static int inject(ClassNode cn, MethodNode mn, Random random, long classSeed,
+                              boolean loopOnLoopedMethods) {
         int slot = mn.maxLocals;
         mn.maxLocals = slot + 2;
         // A short method (typically a hot leaf) gets the cheap constructs only: the P47
         // regression requires that a three-instruction method stays free of a backward branch
-        // and close to its original size.
-        boolean full = mn.instructions.size() >= LOOP_MIN_INSTRUCTIONS;
+        // and close to its original size. A method that already loops keeps the cheap
+        // constructs but skips the injected loop unless the operator opted in.
+        boolean full = mn.instructions.size() >= LOOP_MIN_INSTRUCTIONS
+                && (loopOnLoopedMethods || !hasBackwardBranch(mn));
 
         InsnList insns = new InsnList();
         int emitted = 0;

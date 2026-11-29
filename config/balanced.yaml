@@ -26,6 +26,7 @@ renamer:
   stripDebug: true
   scrambleLineNumbers: true
   stackTraceTranslator: true
+  scrubMetadata: false
 
 trimmer:
   enabled: true
@@ -38,6 +39,9 @@ constants:
   encryptStrings: true
   encryptInts: true
   encryptLongs: true
+  encryptFloats: true
+  encryptDoubles: true
+  encryptClassLiterals: false
   callerCheck: false        # BALANCED disables caller checks
   keyFromEnvironment: false
   integerLongMbaBlending: true
@@ -97,6 +101,7 @@ integrity:
   watchdogSampling: true
   nullCallerGuard: true
   responsePolicy: CORRUPT_STATE # BALANCED uses non-silent corruption
+  neutralFailure: true
 
 bait:
   enabled: true

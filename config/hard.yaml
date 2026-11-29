@@ -26,6 +26,7 @@ renamer:
   stripDebug: true
   scrambleLineNumbers: true
   stackTraceTranslator: true
+  scrubMetadata: false       # FORTRESS removes Kotlin/Scala metadata and signatures
 
 trimmer:
   enabled: true
@@ -38,6 +39,9 @@ constants:
   encryptStrings: true
   encryptInts: true
   encryptLongs: true
+  encryptFloats: true
+  encryptDoubles: true
+  encryptClassLiterals: true
   callerCheck: true         # StackWalker caller verification
   keyFromEnvironment: false
   integerLongMbaBlending: true
@@ -100,6 +104,7 @@ integrity:
   watchdogSampling: true
   nullCallerGuard: true     # SSVM null caller returns poison
   responsePolicy: SILENT_WRONG
+  neutralFailure: true
 
 bait:
   enabled: true

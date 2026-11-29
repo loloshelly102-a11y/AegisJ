@@ -163,6 +163,24 @@ public final class CConstantEncryptor implements Pass {
                             encryptLong(ctx, cn, mn, ldc, v.longValue(), cfg, rnd);
                         } catch (RuntimeException ignored) {
                         }
+                    } else if (cst instanceof Float v) {
+                        if (!cfg.encryptFloats) continue;
+                        try {
+                            encryptFloat(ctx, cn, mn, ldc, v.floatValue(), cfg, tier, rnd);
+                        } catch (RuntimeException ignored) {
+                        }
+                    } else if (cst instanceof Double v) {
+                        if (!cfg.encryptDoubles) continue;
+                        try {
+                            encryptDouble(ctx, cn, mn, ldc, v.doubleValue(), cfg, tier, rnd);
+                        } catch (RuntimeException ignored) {
+                        }
+                    } else if (cst instanceof Type t && cfg.encryptClassLiterals
+                            && (t.getSort() == Type.OBJECT || t.getSort() == Type.ARRAY)) {
+                        try {
+                            encryptClassLiteral(ctx, cn, mn, ldc, t, cfg, tier, rnd);
+                        } catch (RuntimeException ignored) {
+                        }
                     }
                 }
 
@@ -542,6 +560,94 @@ public final class CConstantEncryptor implements Pass {
         }
         mn.instructions.remove(site);
         ctx.metrics.increment("constants.longs");
+    }
+
+    /**
+     * Encrypt a {@code float} as its raw bit pattern (not {@code Float.floatToIntBits}, so
+     * NaN payloads and signed zero survive exactly) and rebuild it with
+     * {@code Float.intBitsToFloat}.
+     */
+    private static void encryptFloat(PassContext ctx, ClassNode cn, MethodNode mn,
+                                     LdcInsnNode site, float value, Config.Constants cfg,
+                                     int tier, Random rnd) {
+        String owner = cn.name;
+        boolean checked = cfg.callerCheck || cfg.callerDerivedKey;
+        String expectedCaller = owner.replace('/', '.');
+        String keyOwner = checked ? owner + "#caller:" + expectedCaller : owner;
+        int token = CipherKit.encryptInt(Float.floatToRawIntBits(value),
+                ctx.config.cryptographicSeed(), keyOwner);
+        if (cfg.decoyConstants) insertDecoys(mn, site, rnd);
+        mn.instructions.insertBefore(site, new LdcInsnNode(Integer.valueOf(token)));
+        mn.instructions.insertBefore(site, new LdcInsnNode(owner));
+        if (checked) mn.instructions.insertBefore(site, new LdcInsnNode(expectedCaller));
+        mn.instructions.insertBefore(site, new MethodInsnNode(Opcodes.INVOKESTATIC, RUNTIME,
+                nameFor(cfg, checked ? 3 : 2), checked ? IC_DESC : I_DESC, false));
+        mn.instructions.insertBefore(site, new MethodInsnNode(Opcodes.INVOKESTATIC,
+                "java/lang/Float", "intBitsToFloat", "(I)F", false));
+        mn.instructions.remove(site);
+        ctx.metrics.increment("constants.floats");
+    }
+
+    /** Encrypt a {@code double} as its raw 64-bit pattern and rebuild it exactly. */
+    private static void encryptDouble(PassContext ctx, ClassNode cn, MethodNode mn,
+                                      LdcInsnNode site, double value, Config.Constants cfg,
+                                      int tier, Random rnd) {
+        String owner = cn.name;
+        boolean checked = cfg.callerCheck || cfg.callerDerivedKey;
+        String expectedCaller = owner.replace('/', '.');
+        String keyOwner = checked ? owner + "#caller:" + expectedCaller : owner;
+        long token = CipherKit.encryptLong(Double.doubleToRawLongBits(value),
+                ctx.config.cryptographicSeed(), keyOwner);
+        if (cfg.decoyConstants) insertDecoys(mn, site, rnd);
+        mn.instructions.insertBefore(site, new LdcInsnNode(Long.valueOf(token)));
+        mn.instructions.insertBefore(site, new LdcInsnNode(owner));
+        if (checked) {
+            mn.instructions.insertBefore(site, new LdcInsnNode(expectedCaller));
+            mn.instructions.insertBefore(site, new MethodInsnNode(Opcodes.INVOKESTATIC,
+                    "java/lang/invoke/MethodHandles", "lookup",
+                    "()Ljava/lang/invoke/MethodHandles$Lookup;", false));
+            mn.instructions.insertBefore(site, new MethodInsnNode(Opcodes.INVOKEVIRTUAL,
+                    "java/lang/invoke/MethodHandles$Lookup", "lookupClass",
+                    "()Ljava/lang/Class;", false));
+            mn.instructions.insertBefore(site, new MethodInsnNode(Opcodes.INVOKESTATIC,
+                    RUNTIME, nameFor(cfg, 5), JC_DESC, false));
+        } else {
+            mn.instructions.insertBefore(site, new MethodInsnNode(Opcodes.INVOKESTATIC, RUNTIME,
+                    nameFor(cfg, 4), J_DESC, false));
+        }
+        mn.instructions.insertBefore(site, new MethodInsnNode(Opcodes.INVOKESTATIC,
+                "java/lang/Double", "longBitsToDouble", "(J)D", false));
+        mn.instructions.remove(site);
+        ctx.metrics.increment("constants.doubles");
+    }
+
+    /**
+     * Replace an object/array {@code Class} constant with a decrypted name resolved against
+     * the caller's loader. The anchor literal is the declaring class itself, which the class
+     * file already names in {@code this_class}; no additional type is revealed.
+     */
+    private static void encryptClassLiteral(PassContext ctx, ClassNode cn, MethodNode mn,
+                                            LdcInsnNode site, Type type, Config.Constants cfg,
+                                            int tier, Random rnd) {
+        String owner = cn.name;
+        String internal = type.getSort() == Type.OBJECT
+                ? type.getInternalName() : type.getDescriptor();
+        boolean checked = cfg.callerCheck || cfg.callerDerivedKey;
+        String expectedCaller = owner.replace('/', '.');
+        String keyOwner = checked ? owner + "#caller:" + expectedCaller : owner;
+        String token = CipherKit.encryptString(internal, ctx.config.cryptographicSeed(),
+                keyOwner, tier);
+        if (cfg.decoyConstants) insertDecoys(mn, site, rnd);
+        mn.instructions.insertBefore(site, new LdcInsnNode(token));
+        mn.instructions.insertBefore(site, new LdcInsnNode(owner));
+        if (checked) mn.instructions.insertBefore(site, new LdcInsnNode(expectedCaller));
+        mn.instructions.insertBefore(site, new MethodInsnNode(Opcodes.INVOKESTATIC, RUNTIME,
+                nameFor(cfg, checked ? 1 : 0), checked ? SC_DESC : S_DESC, false));
+        mn.instructions.insertBefore(site, new LdcInsnNode(Type.getObjectType(owner)));
+        mn.instructions.insertBefore(site, new MethodInsnNode(Opcodes.INVOKESTATIC, RUNTIME,
+                "classFor", "(Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/Class;", false));
+        mn.instructions.remove(site);
+        ctx.metrics.increment("constants.classLiterals");
     }
 
     /** Real, stack-neutral instructions - never bare NOP (NopClean would strip it). */

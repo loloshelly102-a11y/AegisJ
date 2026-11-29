@@ -3,6 +3,37 @@
 All notable changes to AegisJ are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+Round 6, first tranche: constant and metadata coverage, neutral startup failure, a hot-loop
+performance guard, keyed archive integrity and CI. The structural runtime work and the
+research items are tracked in `docs/ROUND6.md`.
+
+### Added
+- `constants.encryptFloats`, `.encryptDoubles` and `.encryptClassLiterals`. Floats and
+  doubles travel as raw bit patterns and are rebuilt with `Float.intBitsToFloat` /
+  `Double.longBitsToDouble`; object and array class literals are decrypted and resolved
+  against the declaring class's loader by `AegisRuntime.classFor`. HARD and FORTRESS enable
+  class-literal encryption.
+- `renamer.scrubMetadata`: removes generic `Signature` attributes, Kotlin `@Metadata`, Scala
+  signature annotations and parameter names. FORTRESS pins it on.
+- `integrity.keyedIndex`: an HMAC-SHA256 resource over the three archive indices, keyed from
+  the deployment secret or the protection seed. FORTRESS pins it on; repairing the plain
+  indices no longer passes.
+- `controlFlow.timeWasterLoopOnLoopedMethods`: opt-in injected loop in methods that already
+  contain a backward branch. Off by default to keep hot methods cheap.
+- Packaged artifacts now report a single `Unable to start.` / exit 1 for every protector-side
+  setup failure. `IPackager` writes the policy into `AegisBootstrap.<clinit>`; an in-process
+  `AegisBootstrap.main` call keeps the detailed throw for diagnostics.
+- `.github/workflows/ci.yml` and `release.yml`: Windows full verification, a dispatch/schedule
+  JVM matrix (Temurin 25, Semeru 21, Liberica 23) and a tag-driven release with SHA-256.
+- Suites `ConstantCoverageTest` (10), `MetadataScrubTest` (9), `TimeWasterHotLoopTest` (9)
+  and `KeyedIndexTest` (9), registered in both verification scripts.
+
+### Changed
+- `PayloadSecretBindingTest` now asserts that the missing/wrong-secret refusal is neutral
+  instead of asserting the stage-specific message; the new checks are stricter.
+
 ## [1.7.0] - 2026-11-28
 
 Port round 2 (`docs/PORT_ROUND_2.md`): the ideas studied in OpenParamorphism and OpenStringer,

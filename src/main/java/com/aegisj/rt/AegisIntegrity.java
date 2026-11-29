@@ -1,6 +1,7 @@
 package com.aegisj.rt;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.URL;
@@ -948,6 +949,7 @@ public final class AegisIntegrity {
     private static volatile String altIndexName = UNCONFIGURED;
     private static volatile String shapeIndexName = UNCONFIGURED;
     private static volatile String resourceIndexName = UNCONFIGURED;
+    private static volatile String keyedIndexName = UNCONFIGURED;
     private static volatile String altSalt = "";
     private static volatile String loaderProbe = null;
     private static volatile Set<String> toleratedEntries = Set.of();
@@ -962,8 +964,7 @@ public final class AegisIntegrity {
 
     /** Bakes the index names, the alt salt, the loader probe and the tolerated entries. */
     public static void configureTamperIndex(String alt, String shape, String resources,
-                                            String salt, String probe, String tolerated) {
-        altIndexName = alt == null ? UNCONFIGURED : alt;
+                                            String salt, String probe, String tolerated) {        altIndexName = alt == null ? UNCONFIGURED : alt;
         shapeIndexName = shape == null ? UNCONFIGURED : shape;
         resourceIndexName = resources == null ? UNCONFIGURED : resources;
         altSalt = salt == null ? "" : salt;
@@ -978,6 +979,11 @@ public final class AegisIntegrity {
             toleratedEntries = names;
         }
         byteLayerStatus = "configured";
+    }
+
+    /** Enables the keyed MAC over the three plain index blobs. Empty disables it. */
+    public static void configureKeyedIndex(String name) {
+        keyedIndexName = (name == null || name.isEmpty()) ? UNCONFIGURED : name;
     }
 
     private static boolean configured(String name) {
@@ -1018,6 +1024,25 @@ public final class AegisIntegrity {
             }
         }
         return out;
+    }
+
+    private static byte[] readAll(JarFile jar, String name) {
+        if (!configured(name)) return null;
+        try {
+            JarEntry entry = jar.getJarEntry(name);
+            if (entry == null) return null;
+            try (InputStream in = jar.getInputStream(entry)) {
+                return in.readAllBytes();
+            }
+        } catch (IOException failure) {
+            return null;
+        }
+    }
+
+    private static String readText(JarFile jar, String name) {
+        byte[] bytes = readAll(jar, name);
+        return bytes == null ? null
+                : new String(bytes, StandardCharsets.US_ASCII).trim();
     }
 
     /**
@@ -1098,6 +1123,24 @@ public final class AegisIntegrity {
                 } else if (!constantTimeEquals(expected, ClassShape.resourceDigest(jf))) {
                     ok = false;
                     why.append("resource-mismatch;");
+                }
+            }
+            if (configured(keyedIndexName)) {
+                byte[] altBytes = readAll(jf, altIndexName);
+                byte[] shapeBytes = readAll(jf, shapeIndexName);
+                byte[] resourceBytes = readAll(jf, resourceIndexName);
+                String sealed = readText(jf, keyedIndexName);
+                if (altBytes == null || sealed == null) {
+                    ok = false;
+                    why.append("no-keyed-index;");
+                } else {
+                    String actual = CipherKit.hmacHex(
+                            CipherKit.keyedIndexInput(altBytes, shapeBytes, resourceBytes),
+                            CipherKit.integrityKey(AegisRuntime.seed(), CipherKit.payloadSecret()));
+                    if (!constantTimeEquals(actual, sealed)) {
+                        ok = false;
+                        why.append("keyed-index-mismatch;");
+                    }
                 }
             }
         } catch (Throwable t) {

@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.Base64;
 
 import javax.crypto.Cipher;
+import javax.crypto.Mac;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -262,6 +263,75 @@ public final class CipherKit {
      * protection seed, so two builds share no marker, and the artifact needs no runtime
      * annotation to identify the protector's own members.</p>
      */
+    /**
+     * Keyed integrity root: the deployment secret when the binding is on, plus the
+     * protection seed. Used at build time and at runtime, so both sides derive the same key.
+     */
+    public static byte[] integrityKey(long seed, byte[] secret) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            digest.update("aegisj-integrity-v1".getBytes(StandardCharsets.US_ASCII));
+            digest.update(new byte[]{
+                    (byte) (seed >>> 56), (byte) (seed >>> 48),
+                    (byte) (seed >>> 40), (byte) (seed >>> 32),
+                    (byte) (seed >>> 24), (byte) (seed >>> 16),
+                    (byte) (seed >>> 8), (byte) seed});
+            if (secret != null) digest.update(secret);
+            return digest.digest();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("no SHA-256", e);
+        }
+    }
+
+    /** HMAC-SHA256 as lower-case hex. */
+    public static String hmacHex(byte[] data, byte[] key) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(key, "HmacSHA256"));
+            byte[] value = mac.doFinal(data);
+            StringBuilder sb = new StringBuilder(value.length * 2);
+            for (byte b : value) {
+                sb.append(Character.forDigit((b >>> 4) & 0xF, 16));
+                sb.append(Character.forDigit(b & 0xF, 16));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            throw new IllegalStateException("HMAC failure", e);
+        }
+    }
+
+    /**
+     * Canonical byte string hashed by the keyed archive index: a domain tag and
+     * length-prefixed index blobs, so a MAC over one index cannot be replayed as another.
+     */
+    public static byte[] keyedIndexInput(byte[] alt, byte[] shape, byte[] resources) {
+        byte[] domain = "aegisj-keyed-index-v1".getBytes(StandardCharsets.US_ASCII);
+        byte[] a = alt == null ? new byte[0] : alt;
+        byte[] s = shape == null ? new byte[0] : shape;
+        byte[] r = resources == null ? new byte[0] : resources;
+        byte[] out = new byte[domain.length + 12 + a.length + s.length + r.length];
+        int at = 0;
+        System.arraycopy(domain, 0, out, at, domain.length);
+        at += domain.length;
+        at = putInt(out, at, a.length);
+        System.arraycopy(a, 0, out, at, a.length);
+        at += a.length;
+        at = putInt(out, at, s.length);
+        System.arraycopy(s, 0, out, at, s.length);
+        at += s.length;
+        at = putInt(out, at, r.length);
+        System.arraycopy(r, 0, out, at, r.length);
+        return out;
+    }
+
+    private static int putInt(byte[] target, int offset, int value) {
+        target[offset] = (byte) (value >>> 24);
+        target[offset + 1] = (byte) (value >>> 16);
+        target[offset + 2] = (byte) (value >>> 8);
+        target[offset + 3] = (byte) value;
+        return offset + 4;
+    }
+
     public static String memberMarker(long seed) {
         return "m" + Long.toUnsignedString(mix(seed, "member-marker"), 36);
     }

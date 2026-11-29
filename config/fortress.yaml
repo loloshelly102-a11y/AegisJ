@@ -29,6 +29,7 @@ renamer:
   stripDebug: true
   scrambleLineNumbers: true
   stackTraceTranslator: true
+  scrubMetadata: true
   reorderMembers: true        # member declaration order is a source fingerprint
   junkAttributes: true        # unknown class-level attributes confuse the class model
 
@@ -43,6 +44,9 @@ constants:
   encryptStrings: true
   encryptInts: true
   encryptLongs: true
+  encryptFloats: true
+  encryptDoubles: true
+  encryptClassLiterals: true
   callerCheck: true
   keyFromEnvironment: true  # FORTRESS derives keys from environment material
   integerLongMbaBlending: true
@@ -110,6 +114,7 @@ integrity:
   watchdogSampling: true
   nullCallerGuard: true
   responsePolicy: SILENT_WRONG
+  neutralFailure: true      # one message, one exit code for every startup refusal
   # --- round 5: six further tamper layers --------------------------------------
   # Two independent archive digests (byte + structural shape) and a normalised resource
   # digest, all computed over the FINAL jar; the decoder hashes its own entry once; the
@@ -117,6 +122,7 @@ integrity:
   byteLayerIndex: true
   shapeIndex: true
   resourceIndex: true
+  keyedIndex: true          # HMAC-SHA256 over the indices, keyed from the deployment secret
   decoderSelfCheck: true
   loaderAttestation: true
   canaryTripwire: true

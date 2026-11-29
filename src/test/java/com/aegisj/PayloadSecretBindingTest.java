@@ -103,9 +103,10 @@ public final class PayloadSecretBindingTest {
         ProcessResult without = runJar(bound, null);
         check("the bound artifact refuses to run without the secret",
                 without.exit != 0, "exit=" + without.exit);
-        check("the refusal explains the missing secret",
-                without.output.contains("deployment secret missing")
-                        && without.output.contains(CipherKit.ENV_PROPERTY),
+        check("the refusal is neutral (no stage or secret detail)",
+                without.output.contains("Unable to start.")
+                        && !containsAny(without.output, "deployment", "secret", "integrity",
+                                "environment", "com.aegisj", "AegisJ"),
                 without.output);
 
         // ... and must run normally with it.
@@ -118,6 +119,11 @@ public final class PayloadSecretBindingTest {
         ProcessResult wrong = runJar(bound, "not-the-secret");
         check("the bound artifact refuses a wrong secret", wrong.exit != 0,
                 "exit=" + wrong.exit + " output=" + wrong.output);
+        check("the wrong-secret refusal is neutral",
+                wrong.output.contains("Unable to start.")
+                        && !containsAny(wrong.output, "deployment", "secret", "integrity",
+                                "environment", "com.aegisj", "AegisJ"),
+                wrong.output);
 
         // The environment variable alone is enough at runtime.
         ProcessResult viaEnv = runJarWithEnv(bound, SECRET);
@@ -181,6 +187,14 @@ public final class PayloadSecretBindingTest {
     }
 
     /** True when the raw bytes of any JAR entry contain the secret. */
+    private static boolean containsAny(String text, String... needles) {
+        if (text == null) return false;
+        for (String needle : needles) {
+            if (text.contains(needle)) return true;
+        }
+        return false;
+    }
+
     private static boolean containsSecret(Path jar, String secret) throws Exception {
         byte[] needle = secret.getBytes(StandardCharsets.UTF_8);
         try (JarFile file = new JarFile(jar.toFile())) {

@@ -277,6 +277,11 @@ public final class IPackager implements Pass {
         // Manifest rewiring.
         ws.manifestAttributes.put("Main-Class", BOOTSTRAP);
         ws.manifestAttributes.put("AegisJ-Main", originalMain);
+        if (cfg.integrity.neutralFailure) {
+            ws.manifestAttributes.put("AegisJ-Neutral-Failure", "true");
+        } else {
+            ws.manifestAttributes.remove("AegisJ-Neutral-Failure");
+        }
 
         if (cfg.packager.nativeBootstrap) {
             // Native bootstrap requires a real JNI agent. Advertising the Phase-3 placeholder
@@ -405,6 +410,8 @@ public final class IPackager implements Pass {
         upsertSystemProperty(clinit, "aegisj.profile", cfg.profile.name());
         upsertSystemProperty(clinit, "aegisj.native.requireForFortress",
                 String.valueOf(cfg.nativeCfg.requireForFortress));
+        upsertSystemProperty(clinit, "aegisj.neutralFailure",
+                String.valueOf(cfg.integrity.neutralFailure));
     }
 
     private static InsnList nativeFlagArguments(Config cfg) {

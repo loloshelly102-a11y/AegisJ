@@ -1,0 +1,111 @@
+name: build-and-test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: build + full verify (Temurin 21)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # scripts/build.ps1 resolves ASM and SnakeYAML from the local Maven cache.
+      # The runners start with an empty cache, so prime the exact versions first.
+      - name: Prime the offline dependency cache
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $artifacts = @(
+            'org.yaml:snakeyaml:1.32',
+            'org.ow2.asm:asm:9.7.1',
+            'org.ow2.asm:asm-tree:9.7.1',
+            'org.ow2.asm:asm-analysis:9.5',
+            'org.ow2.asm:asm-commons:9.7.1',
+            'org.ow2.asm:asm-util:9.5'
+          )
+          foreach ($artifact in $artifacts) {
+            Write-Host "fetching $artifact"
+            mvn -B -q dependency:get "-Dartifact=$artifact"
+            if ($LASTEXITCODE -ne 0) { throw "dependency:get failed for $artifact" }
+          }
+
+      - name: Build
+        shell: pwsh
+        run: ./scripts/build.ps1
+
+      - name: Full verification (all suites)
+        shell: pwsh
+        run: ./scripts/verify.ps1
+
+      - name: Upload the runnable JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: aegisj-jar
+          path: build/aegisj.jar
+          if-no-files-found: error
+
+  jvm-matrix:
+    name: verify on ${{ matrix.distribution }} ${{ matrix.java }}
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {java: '25', distribution: 'temurin'}
+          - {java: '21', distribution: 'semeru'}
+          - {java: '23', distribution: 'liberica'}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: ${{ matrix.distribution }}
+          java-version: ${{ matrix.java }}
+          cache: maven
+
+      - name: Prime the offline dependency cache
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $artifacts = @(
+            'org.yaml:snakeyaml:1.32',
+            'org.ow2.asm:asm:9.7.1',
+            'org.ow2.asm:asm-tree:9.7.1',
+            'org.ow2.asm:asm-analysis:9.5',
+            'org.ow2.asm:asm-commons:9.7.1',
+            'org.ow2.asm:asm-util:9.5'
+          )
+          foreach ($artifact in $artifacts) {
+            mvn -B -q dependency:get "-Dartifact=$artifact"
+            if ($LASTEXITCODE -ne 0) { throw "dependency:get failed for $artifact" }
+          }
+
+      - name: Build
+        shell: pwsh
+        run: ./scripts/build.ps1
+
+      - name: Full verification (all suites)
+        shell: pwsh
+        run: ./scripts/verify.ps1

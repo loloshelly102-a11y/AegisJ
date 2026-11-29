@@ -299,6 +299,78 @@ public final class AegisRuntime {
         return System::nanoTime;
     }
 
+    /**
+     * Refuse to start without revealing which protection stage failed. One line, one exit
+     * code, no class names, no stage strings, no stack trace.
+     */
+    public static void neutralExit() {
+        try {
+            System.err.println("Unable to start.");
+            System.err.flush();
+        } catch (Throwable ignored) {
+            // stderr unavailable: still exit with the neutral code
+        }
+        Runtime.getRuntime().halt(1);
+    }
+
+    /**
+     * Resolve an object or array class literal from its encrypted name. {@code anchor} is the
+     * declaring class whose loader must be used; it is the only type the call site reveals.
+     */
+    public static Class<?> classFor(String name, Class<?> anchor) {
+        if (name == null || name.isEmpty()) {
+            throw new IllegalStateException("class literal");
+        }
+        try {
+            if (name.charAt(0) == '[') return arrayClass(name, anchor);
+            return Class.forName(name.replace('/', '.'), false, classLoaderFor(anchor));
+        } catch (ClassNotFoundException failure) {
+            throw new IllegalStateException("class literal", failure);
+        }
+    }
+
+    private static ClassLoader classLoaderFor(Class<?> anchor) {
+        ClassLoader loader = anchor == null ? null : anchor.getClassLoader();
+        if (loader == null) loader = Thread.currentThread().getContextClassLoader();
+        return loader;
+    }
+
+    private static Class<?> arrayClass(String descriptor, Class<?> anchor)
+            throws ClassNotFoundException {
+        int dimensions = 0;
+        while (dimensions < descriptor.length() && descriptor.charAt(dimensions) == '[') {
+            dimensions++;
+        }
+        if (dimensions == 0 || dimensions == descriptor.length()) {
+            throw new ClassNotFoundException(descriptor);
+        }
+        String element = descriptor.substring(dimensions);
+        Class<?> type;
+        switch (element) {
+            case "Z" -> type = boolean.class;
+            case "B" -> type = byte.class;
+            case "C" -> type = char.class;
+            case "S" -> type = short.class;
+            case "I" -> type = int.class;
+            case "J" -> type = long.class;
+            case "F" -> type = float.class;
+            case "D" -> type = double.class;
+            case "V" -> type = void.class;
+            default -> {
+                if (element.length() < 3 || element.charAt(0) != 'L'
+                        || element.charAt(element.length() - 1) != ';') {
+                    throw new ClassNotFoundException(descriptor);
+                }
+                type = Class.forName(element.substring(1, element.length() - 1)
+                        .replace('/', '.'), false, classLoaderFor(anchor));
+            }
+        }
+        for (int i = 0; i < dimensions; i++) {
+            type = java.lang.reflect.Array.newInstance(type, 0).getClass();
+        }
+        return type;
+    }
+
     // --- native root of trust (ITEM A) --------------------------------------
 
     /** True when the JNI root of trust is loaded in this JVM. */

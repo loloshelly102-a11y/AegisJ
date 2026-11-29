@@ -82,6 +82,8 @@ public final class TamperSealPass implements Pass {
     private static String altIndex;
     private static String shapeIndex;
     private static String resourceIndex;
+    private static String keyedIndex;
+    private static byte[] keyedKey;
     private static String altSalt;
     private static String tolerated;
     private static boolean sealing;
@@ -128,6 +130,10 @@ public final class TamperSealPass implements Pass {
         altIndex = cfg.integrity.byteLayerIndex ? indexName(seed, "byte") : null;
         shapeIndex = cfg.integrity.shapeIndex ? indexName(seed, "shape") : null;
         resourceIndex = cfg.integrity.resourceIndex ? indexName(seed, "res") : null;
+        keyedIndex = cfg.integrity.keyedIndex && altIndex != null ? indexName(seed, "mac") : null;
+        keyedKey = keyedIndex != null
+                ? CipherKit.integrityKey(cfg.cryptographicSeed(), CipherKit.payloadSecret())
+                : null;
         altSalt = Long.toHexString(CipherKit.mix(cfg.cryptographicSeed(), "round5-alt-salt"));
         tolerated = com.aegisj.rt.StatefulDecoder.JAR_DIGEST_RESOURCE
                 + "\n" + com.aegisj.rt.StatefulDecoder.JAR_DIGEST_CLASS + ".class";
@@ -160,6 +166,11 @@ public final class TamperSealPass implements Pass {
         insns.add(new MethodInsnNode(Opcodes.INVOKESTATIC, INTEGRITY, "configureTamperIndex",
                 "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;"
                         + "Ljava/lang/String;Ljava/lang/String;)V", false));
+        // The keyed index is a MAC over the three plain indices, so repairing a class and
+        // recomputing them is not enough without the deployment secret.
+        insns.add(new LdcInsnNode(keyedIndex == null ? "" : keyedIndex));
+        insns.add(new MethodInsnNode(Opcodes.INVOKESTATIC, INTEGRITY, "configureKeyedIndex",
+                "(Ljava/lang/String;)V", false));
         ctx.metrics.increment("tamper.guards");
 
         // (b) the archive layers first: an edit that was not repaired is caught here, before
@@ -246,6 +257,18 @@ public final class TamperSealPass implements Pass {
         }
         if (alt.isEmpty()) return;
 
+        byte[] altBytes = altIndex != null ? index(alt) : new byte[0];
+        byte[] shapeBytes = shapeIndex != null ? index(shape) : new byte[0];
+        byte[] resourceBytes = resourceIndex != null
+                ? (resources + " resources\n").getBytes(StandardCharsets.US_ASCII)
+                : new byte[0];
+        byte[] keyedBytes = null;
+        if (keyedIndex != null && keyedKey != null) {
+            String mac = CipherKit.hmacHex(
+                    CipherKit.keyedIndexInput(altBytes, shapeBytes, resourceBytes), keyedKey);
+            keyedBytes = (mac + "\n").getBytes(StandardCharsets.US_ASCII);
+        }
+
         Path tmp;
         try {
             tmp = Files.createTempFile(target.getParent(), target.getFileName() + ".seal-", ".tmp");
@@ -261,18 +284,18 @@ public final class TamperSealPass implements Pass {
                     if (entry.isDirectory()) continue;
                     String name = entry.getName();
                     if (name.equals(altIndex) || name.equals(shapeIndex)
-                            || name.equals(resourceIndex)) {
+                            || name.equals(resourceIndex) || name.equals(keyedIndex)) {
                         continue;
                     }
                     try (InputStream input = in.getInputStream(entry)) {
                         writeEntry(out, name, input.readAllBytes());
                     }
                 }
-                if (altIndex != null) writeEntry(out, altIndex, index(alt));
-                if (shapeIndex != null) writeEntry(out, shapeIndex, index(shape));
-                if (resourceIndex != null) {
-                    writeEntry(out, resourceIndex,
-                            (resources + " resources\n").getBytes(StandardCharsets.US_ASCII));
+                if (altIndex != null) writeEntry(out, altIndex, altBytes);
+                if (shapeIndex != null) writeEntry(out, shapeIndex, shapeBytes);
+                if (resourceIndex != null) writeEntry(out, resourceIndex, resourceBytes);
+                if (keyedIndex != null && keyedBytes != null) {
+                    writeEntry(out, keyedIndex, keyedBytes);
                 }
             }
             Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE,
@@ -315,6 +338,7 @@ public final class TamperSealPass implements Pass {
                 + switch (domain) {
                     case "byte" -> "1";
                     case "shape" -> "2";
+                    case "mac" -> "4";
                     default -> "3";
                 };
     }

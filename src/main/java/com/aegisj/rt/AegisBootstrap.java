@@ -25,11 +25,60 @@ public final class AegisBootstrap {
     private AegisBootstrap() {
     }
 
+    private static String realMain;
+    private static AegisClassLoader preparedLoader;
+    private static Method hiddenInvoke;
+    private static long preparedSeed;
+    private static boolean hidden;
+    private static Boolean neutralPolicy;
+
     public static void main(String[] args) throws Exception {
+        try {
+            prepare();
+        } catch (Throwable failure) {
+            if (!neutralFailure()) {
+                if (failure instanceof Exception exception) throw exception;
+                if (failure instanceof Error error) throw error;
+                throw new RuntimeException(failure);
+            }
+            if (Boolean.getBoolean("aegisj.debug")) failure.printStackTrace();
+            // One message and one exit code for every protector-side startup failure:
+            // missing secret, instrumented JVM, failed integrity check, malformed payload.
+            // The application's own exceptions are thrown by invoke(), outside this catch,
+            // so its behaviour is unchanged once the payload is live.
+            AegisRuntime.neutralExit();
+            return;
+        }
+        invoke(args);
+    }
+
+    /**
+     * The packaged artifact carries the neutral-failure decision in its manifest. An
+     * in-process call from the test suite (no artifact manifest) keeps the detailed throw,
+     * which is also the diagnostic mode for a builder who turns the switch off.
+     */
+    private static boolean neutralFailure() {
+        Boolean cached = neutralPolicy;
+        if (cached == null) {
+            String explicit = System.getProperty("aegisj.neutralFailure");
+            if (explicit != null) {
+                cached = Boolean.valueOf(Boolean.parseBoolean(explicit));
+            } else {
+                try {
+                    cached = Boolean.parseBoolean(legacyManifestValue("AegisJ-Neutral-Failure"));
+                } catch (Exception ignored) {
+                    cached = Boolean.FALSE;
+                }
+            }
+            neutralPolicy = cached;
+        }
+        return cached.booleanValue();
+    }
+
+    private static void prepare() throws Exception {
         AegisRuntime.markStarted();
         // The deployment secret is out-of-band material. Without it the artifact cannot
-        // decrypt anything, so say so here instead of failing later with a confusing
-        // ClassNotFoundException for the default main class.
+        // decrypt anything; main() replaces the specific failure with the neutral exit.
         CipherKit.requireDeploymentSecret();
         // Payload gate: under an instrumentation agent or a debug transport the encrypted
         // payload is not decrypted at all. Flagging the environment is not enough - an
@@ -37,30 +86,47 @@ public final class AegisBootstrap {
         // reach it. This runs before the loader exists, so nothing is decrypted.
         if (AegisRuntime.instrumentedJvm()) {
             AegisIntegrity.respond("environment");
-            throw new IllegalStateException("instrumented environment: refusing to load "
-                    + "the protected payload");
+            throw new IllegalStateException("refusing to load");
         }
         AegisIntegrity.startWatchdog();
         if (!AegisIntegrity.verifyAll()) AegisIntegrity.respond("integrity");
         AegisIntegrity.watchdog();
-        String realMain = resolveMainClass();
-        long seed = AegisRuntime.seed();
+        realMain = resolveMainClass();
+        preparedSeed = AegisRuntime.seed();
+        hidden = hiddenClassMode();
 
         // ITEM G: when the packager emitted an encrypted hidden-class payload, define the
         // real main class through Lookup.defineHiddenClass and invoke it. The call is
         // reflective so a non-hidden JAR needs no AegisHiddenLoader class at all. The class
         // name is a string constant, so the structure-hiding remapper rewrites it too.
-        if (hiddenClassMode()) {
+        if (hidden) {
             Class<?> hiddenLoader = Class.forName("com.aegisj.rt.AegisHiddenLoader");
-            Method invoke = hiddenLoader.getMethod("invokeHiddenMain",
+            hiddenInvoke = hiddenLoader.getMethod("invokeHiddenMain",
                     String.class, String[].class, ClassLoader.class, long.class);
-            invoke.invoke(null, realMain, args, AegisBootstrap.class.getClassLoader(), seed);
+        } else {
+            preparedLoader = new AegisClassLoader(
+                    AegisBootstrap.class.getClassLoader(), preparedSeed, "app");
+        }
+    }
+
+    private static void invoke(String[] args) throws Exception {
+        if (hidden) {
+            hiddenInvoke.invoke(null, realMain, args, AegisBootstrap.class.getClassLoader(),
+                    preparedSeed);
             return;
         }
-
-        AegisClassLoader loader = new AegisClassLoader(
-                AegisBootstrap.class.getClassLoader(), seed, "app");
-        Class<?> c = Class.forName(realMain, true, loader);
+        Class<?> c;
+        try {
+            c = Class.forName(realMain, true, preparedLoader);
+        } catch (ClassNotFoundException failure) {
+            // A wrong deployment secret fails authenticated decryption here, before any
+            // application code runs. Keep that indistinguishable from every other startup
+            // failure; an application's own exceptions are still thrown by m.invoke below.
+            if (!neutralFailure()) throw failure;
+            if (Boolean.getBoolean("aegisj.debug")) failure.printStackTrace();
+            AegisRuntime.neutralExit();
+            return;
+        }
         Method m = c.getMethod("main", String[].class);
         m.invoke(null, (Object) args);
     }

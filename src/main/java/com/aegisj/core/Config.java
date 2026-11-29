@@ -107,6 +107,13 @@ public final class Config {
          */
         public boolean stripGenericSignatures = false;
         /**
+         * Remove non-JVM metadata that survives {@code stripDebug}: generic signatures,
+         * Kotlin {@code @Metadata}, Scala signature annotations and parameter names. This is
+         * a real behaviour trade-off (generic reflection and Kotlin reflection stop seeing
+         * the original shape), so it is off by default and pinned on for FORTRESS.
+         */
+        public boolean scrubMetadata = false;
+        /**
          * Attach an unknown, ignorable class-level attribute to every application class
          * (nullfuscator {@code FileCrasherTransformer}).
          *
@@ -151,6 +158,19 @@ public final class Config {
         public boolean encryptStrings = true;
         public boolean encryptInts = true;
         public boolean encryptLongs = true;
+        /**
+         * Encrypt {@code float} and {@code double} literals by encrypting their raw bit
+         * patterns and rebuilding them with {@code Float.intBitsToFloat} /
+         * {@code Double.longBitsToDouble}. Raw bits preserve NaN payloads and signed zero.
+         */
+        public boolean encryptFloats = true;
+        public boolean encryptDoubles = true;
+        /**
+         * Replace {@code ldc SomeClass.class} with a decrypted name and a runtime lookup.
+         * Only object and array class literals are moved; method types and method handles
+         * carry linker semantics that a name lookup cannot reproduce.
+         */
+        public boolean encryptClassLiterals = false;
         public boolean callerCheck = true;
         /**
          * Bind encryption keys to build-time environment material. When true, the effective
@@ -252,6 +272,13 @@ public final class Config {
          * local slots, so it cannot change the program's behaviour.</p>
          */
         public boolean timeWasters = true;
+        /**
+         * Emit the injected two-iteration loop even in methods that already contain a
+         * backward branch. Off by default: the construct is the only time-waster whose cost
+         * is paid on every call of a hot method, and the other thirteen constructs still
+         * run. Turn it on for maximum decompiler noise at a measurable hot-path cost.
+         */
+        public boolean timeWasterLoopOnLoopedMethods = false;
         public int maxSpeedOverheadPercent = 10;
     }
 
@@ -294,12 +321,24 @@ public final class Config {
         public boolean shapeIndex = true;
         /** Digest the normalised manifest and text resources, so re-zipping is invisible. */
         public boolean resourceIndex = true;
+        /**
+         * Write an HMAC-SHA256 over the three archive indices, keyed from the deployment
+         * secret (FORTRESS) or the protection seed (HARD). Repairing a class and recomputing
+         * the plain SHA indices is no longer enough: the MAC needs the key.
+         */
+        public boolean keyedIndex = false;
         /** The string decoder hashes its own class entry once per JVM before decoding. */
         public boolean decoderSelfCheck = true;
         /** Reject a payload whose class name is also resolvable by the parent loader. */
         public boolean loaderAttestation = true;
         /** A generated method whose value the startup block compares with the build constant. */
         public boolean canaryTripwire = true;
+        /**
+         * Collapse every protector-side startup failure into one message and one exit code.
+         * Turn off to keep the detailed stage message for diagnosis; the packaged artifact
+         * carries the decision in its manifest, so an in-process unit call is unaffected.
+         */
+        public boolean neutralFailure = true;
         /** Sample the deep attestation on an execution counter and require progress. */
         public boolean counterEscalation = true;
         /** Ticks the program must accumulate before the progress check passes. */
@@ -649,12 +688,14 @@ public final class Config {
             case HARD -> {
                 constants.tier = ConstantTier.STRONG;
                 constants.stripFieldValues = true;
+                constants.encryptClassLiterals = true;
                 bait.lureCount = 100;
                 virtualizer.enabled = false;
                 packager.enabled = false;
             }
             case FORTRESS -> {
                 constants.tier = ConstantTier.MAXIMUM;
+                constants.encryptClassLiterals = true;
                 constants.keyFromEnvironment = true;
                 reflection.twoHopIndy = true;
                 controlFlow.exceptionObfuscation = true;
@@ -674,6 +715,8 @@ public final class Config {
                 packager.payloadSecret = true;
                 renamer.reorderMembers = true;
                 renamer.junkAttributes = true;
+                renamer.scrubMetadata = true;
+                integrity.keyedIndex = true;
                 // P11: every application package moves to a seed-derived neutral package
                 // (x<base36>/), one to one with the original. Package flattening is the
                 // older, weaker mechanism: it collapses the whole program into the default
@@ -807,6 +850,8 @@ public final class Config {
             bool(m, "antiDump").ifPresent(v -> controlFlow.antiDump = v);
             bool(m, "uncommonObfuscation").ifPresent(v -> controlFlow.uncommonObfuscation = v);
             bool(m, "timeWasters").ifPresent(v -> controlFlow.timeWasters = v);
+            bool(m, "timeWasterLoopOnLoopedMethods").ifPresent(
+                    v -> controlFlow.timeWasterLoopOnLoopedMethods = v);
         });
         section(root, "renamer", m -> {
             bool(m, "enabled").ifPresent(v -> renamer.enabled = v);
@@ -819,6 +864,7 @@ public final class Config {
             bool(m, "reorderMembers").ifPresent(v -> renamer.reorderMembers = v);
             bool(m, "stripInnerNames").ifPresent(v -> renamer.stripInnerNames = v);
             bool(m, "stripGenericSignatures").ifPresent(v -> renamer.stripGenericSignatures = v);
+            bool(m, "scrubMetadata").ifPresent(v -> renamer.scrubMetadata = v);
             bool(m, "junkAttributes").ifPresent(v -> renamer.junkAttributes = v);
             num(m, "junkAttributeBytes").ifPresent(v -> renamer.junkAttributeBytes = v.intValue());
             bool(m, "freezeSerializationSchema").ifPresent(v -> renamer.freezeSerializationSchema = v);
@@ -836,6 +882,9 @@ public final class Config {
             bool(m, "encryptStrings").ifPresent(v -> constants.encryptStrings = v);
             bool(m, "encryptInts").ifPresent(v -> constants.encryptInts = v);
             bool(m, "encryptLongs").ifPresent(v -> constants.encryptLongs = v);
+            bool(m, "encryptFloats").ifPresent(v -> constants.encryptFloats = v);
+            bool(m, "encryptDoubles").ifPresent(v -> constants.encryptDoubles = v);
+            bool(m, "encryptClassLiterals").ifPresent(v -> constants.encryptClassLiterals = v);
             bool(m, "callerCheck").ifPresent(v -> constants.callerCheck = v);
             bool(m, "keyFromEnvironment").ifPresent(v -> constants.keyFromEnvironment = v);
             bool(m, "integerLongMbaBlending").ifPresent(v -> constants.integerLongMbaBlending = v);
@@ -900,9 +949,11 @@ public final class Config {
             bool(m, "byteLayerIndex").ifPresent(v -> integrity.byteLayerIndex = v);
             bool(m, "shapeIndex").ifPresent(v -> integrity.shapeIndex = v);
             bool(m, "resourceIndex").ifPresent(v -> integrity.resourceIndex = v);
+            bool(m, "keyedIndex").ifPresent(v -> integrity.keyedIndex = v);
             bool(m, "decoderSelfCheck").ifPresent(v -> integrity.decoderSelfCheck = v);
             bool(m, "loaderAttestation").ifPresent(v -> integrity.loaderAttestation = v);
             bool(m, "canaryTripwire").ifPresent(v -> integrity.canaryTripwire = v);
+            bool(m, "neutralFailure").ifPresent(v -> integrity.neutralFailure = v);
             bool(m, "counterEscalation").ifPresent(v -> integrity.counterEscalation = v);
             num(m, "counterEscalationAfter").ifPresent(
                     v -> integrity.counterEscalationAfter = v.intValue());

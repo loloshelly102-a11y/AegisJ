@@ -326,6 +326,13 @@ procedure in `README.md`; the bundled self-test deliberately stays offline.
 | `module/ConcatLowering.java` | C3: replaces `makeConcatWithConstants` with a `StringBuilder` chain, removing the plaintext recipe |
 | `gui/src/main/java/com/aegisj/gui/AegisGui.java` | AegisJ Studio: the whole Swing UI (hand-painted cards, toggles, console, result card) |
 | `gui/src/main/java/com/aegisj/gui/Headless.java` | Child-JVM entry point for the GUI; rebuilds the `Config` and applies the switches after the profile |
+| `src/test/java/com/aegisj/ConstantCoverageTest.java` | float/double/class-literal coverage and exact-value proof |
+| `src/test/java/com/aegisj/MetadataScrubTest.java` | signature/Kotlin-metadata removal with a scrub-off control |
+| `src/test/java/com/aegisj/TimeWasterHotLoopTest.java` | hot-loop back-edge guard and the opt-in differential |
+| `src/test/java/com/aegisj/KeyedIndexTest.java` | keyed `.i4` HMAC, secret-dependent MAC, real run |
+| `.github/workflows/ci.yml` | Windows full verification plus the dispatch/schedule JVM matrix |
+| `.github/workflows/release.yml` | tag-driven CLI + Studio release with SHA-256 |
+| `docs/ROUND6.md` | round-6 scope, status and acceptance gates |
 | `scripts/build-gui.ps1` / `scripts/run-gui.ps1` | Build and launch the desktop GUI |
 | `scripts/analyze-gui.ps1` | Pixel check for the GUI snapshot mode (`-Daegisj.gui.snapshot`) |
 | `docs/GUI.md` | GUI guide: build, launch, behaviour, design notes, limits |

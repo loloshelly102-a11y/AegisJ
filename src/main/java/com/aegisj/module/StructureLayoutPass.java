@@ -9,6 +9,7 @@ import org.objectweb.asm.Attribute;
 import org.objectweb.asm.ByteVector;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.InnerClassNode;
@@ -72,6 +73,7 @@ public final class StructureLayoutPass implements Pass {
         return config.renamer.reorderMembers
                 || config.renamer.stripInnerNames
                 || config.renamer.stripGenericSignatures
+                || config.renamer.scrubMetadata
                 || config.renamer.junkAttributes;
     }
 
@@ -80,7 +82,8 @@ public final class StructureLayoutPass implements Pass {
         Config cfg = ctx.config;
         boolean reorder = cfg.renamer.reorderMembers;
         boolean stripInner = cfg.renamer.stripInnerNames;
-        boolean stripSignatures = cfg.renamer.stripGenericSignatures;
+        boolean stripSignatures = cfg.renamer.stripGenericSignatures || cfg.renamer.scrubMetadata;
+        boolean scrubMetadata = cfg.renamer.scrubMetadata;
         boolean junkAttributes = cfg.renamer.junkAttributes;
         if (!reorder && !stripInner && !stripSignatures && !junkAttributes) return;
 
@@ -90,6 +93,7 @@ public final class StructureLayoutPass implements Pass {
         int reorderedClasses = 0;
         int innerEntries = 0;
         int strippedSignatures = 0;
+        int strippedMetadata = 0;
         int junkAttributeClasses = 0;
 
         for (ClassNode cn : new ArrayList<>(ctx.workspace.classes.values())) {
@@ -103,6 +107,9 @@ public final class StructureLayoutPass implements Pass {
             }
             if (stripSignatures) {
                 strippedSignatures += stripSignatures(cn);
+            }
+            if (scrubMetadata) {
+                strippedMetadata += stripForeignMetadata(cn);
             }
             if (reorder) {
                 // P50: a class whose declared members are enumerated through reflection
@@ -121,6 +128,7 @@ public final class StructureLayoutPass implements Pass {
         if (reorderedClasses > 0) ctx.metrics.increment("structure.reorderedClasses", reorderedClasses);
         if (innerEntries > 0) ctx.metrics.increment("structure.innerEntriesStripped", innerEntries);
         if (strippedSignatures > 0) ctx.metrics.increment("structure.signaturesStripped", strippedSignatures);
+        if (strippedMetadata > 0) ctx.metrics.increment("structure.metadataAnnotationsStripped", strippedMetadata);
         if (junkAttributeClasses > 0) {
             ctx.metrics.increment("structure.junkAttributeClasses", junkAttributeClasses);
         }
@@ -128,7 +136,8 @@ public final class StructureLayoutPass implements Pass {
             System.out.println("[aegisj] " + ID + ": " + reorderedClasses
                     + " classes reordered, " + innerEntries
                     + " InnerClasses entries stripped, " + strippedSignatures
-                    + " generic signatures removed, " + junkAttributeClasses
+                    + " generic signatures removed, " + strippedMetadata
+                    + " foreign metadata annotations removed, " + junkAttributeClasses
                     + " classes carry a junk attribute");
         }
     }
@@ -276,8 +285,49 @@ public final class StructureLayoutPass implements Pass {
      *
      * @return the number of removed attributes
      */
-    private static int stripSignatures(ClassNode cn) {
+    /** Non-JVM metadata annotations that name the original language and source shape. */
+    private static final List<String> FOREIGN_METADATA = List.of(
+            "Lkotlin/Metadata;",
+            "Lkotlin/jvm/internal/SourceDebugExtension;",
+            "Lscala/reflect/ScalaSignature;",
+            "Lscala/reflect/ScalaLongSignature;",
+            "Lscala/reflect/ScalaSig;");
+
+    private static int stripForeignMetadata(ClassNode cn) {
+        int removed = removeMetadata(cn.visibleAnnotations, cn.invisibleAnnotations);
+        for (FieldNode field : cn.fields) {
+            removed += removeMetadata(field.visibleAnnotations, field.invisibleAnnotations);
+        }
+        for (MethodNode method : cn.methods) {
+            removed += removeMetadata(method.visibleAnnotations, method.invisibleAnnotations);
+            // Parameter names are debug metadata, but strip them here too when the caller
+            // asked for a metadata scrub without the full debug stripper.
+            if (method.parameters != null) {
+                method.parameters = null;
+                removed++;
+            }
+        }
+        return removed;
+    }
+
+    private static int removeMetadata(List<AnnotationNode> visible, List<AnnotationNode> invisible) {
         int removed = 0;
+        if (visible != null) {
+            int before = visible.size();
+            visible.removeIf(annotation -> annotation != null
+                    && FOREIGN_METADATA.contains(annotation.desc));
+            removed += before - visible.size();
+        }
+        if (invisible != null) {
+            int before = invisible.size();
+            invisible.removeIf(annotation -> annotation != null
+                    && FOREIGN_METADATA.contains(annotation.desc));
+            removed += before - invisible.size();
+        }
+        return removed;
+    }
+
+    private static int stripSignatures(ClassNode cn) {        int removed = 0;
         if (cn.signature != null) {
             cn.signature = null;
             removed++;
